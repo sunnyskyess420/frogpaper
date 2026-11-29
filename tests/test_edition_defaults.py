@@ -20,10 +20,15 @@ import app
 class TestEditionDefaults(unittest.TestCase):
     def setUp(self):
         # _apply_edition_defaults writes through save_config; never let a test
-        # touch the real config.json.
+        # touch the real config.json. APP_EDITION is "" on normal releases, so
+        # the edition machinery is exercised under a mock edition name — the
+        # same thing a seasonal build sets.
         self._patch = mock.patch.object(app, "save_config", lambda cfg: None)
         self._patch.start()
         self.addCleanup(self._patch.stop)
+        self._edition_patch = mock.patch.object(app, "APP_EDITION", "Test Edition")
+        self._edition_patch.start()
+        self.addCleanup(self._edition_patch.stop)
 
     def apply(self, config):
         return app._apply_edition_defaults(dict(config))

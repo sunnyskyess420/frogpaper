@@ -13,6 +13,8 @@ from typing import TYPE_CHECKING, Callable
 
 from theme import STATUS_COLORS as _SHARED_STATUS_COLORS  # single source of truth
 from theme import lighten as _theme_lighten
+from theme import ensure_contrast as _theme_ensure_contrast
+from rounded_card import RoundedCard
 
 from theme import COLOR_ACCENT, COLOR_ERROR, COLOR_GRAY_200, COLOR_GRAY_400, COLOR_GRAY_700, COLOR_GRAY_800, COLOR_GRAY_900, COLOR_INFO, COLOR_MUTED, COLOR_SUCCESS, COLOR_WARNING, COLOR_WHITE  # shared color constants (migrated inline hex)
 
@@ -398,26 +400,32 @@ class SettingCard:
         self.accent_bar = tk.Frame(self.outer, bg=self._accent, width=3)
         self.accent_bar.pack(side="left", fill="y")
         
-        # Card body
-        self.card = tk.Frame(
+        # Card body — rounded, shadowed canvas card; contents live in .body
+        self.card = RoundedCard(
             self.outer,
-            bg=self._card_bg,
-            padx=padding,
-            pady=padding,
-            highlightthickness=1,
-            highlightbackground=self._border
+            fill=self._card_bg,
+            ring=self._border,
+            ring_width=1,
+            surface=self._bg,
+            radius=10,
+            shadow=True,
+            margin=4,
+            inner=padding,
+            lift_on_hover=False,
         )
         self.card.pack(side="left", fill="both", expand=True)
         self.card.columnconfigure(0, weight=1)
-        
+
         # Hover effects on card
         self.card.bind("<Enter>", self._on_card_enter)
         self.card.bind("<Leave>", self._on_card_leave)
-        
+
+        card_body = self.card.body
+
         # Title
         if title:
             self.title_label = tk.Label(
-                self.card,
+                card_body,
                 text=title,
                 font=("Segoe UI", 11, "bold"),
                 fg=self._text,
@@ -431,11 +439,11 @@ class SettingCard:
         else:
             self.title_label = None
             self._row = 0
-        
+
         # Description
         if description:
             self.desc_label = tk.Label(
-                self.card,
+                card_body,
                 text=description,
                 font=("Segoe UI", 9),
                 fg=self._muted,
@@ -452,9 +460,9 @@ class SettingCard:
         else:
             self.desc_label = None
             self._child_widgets = [self.title_label] if self.title_label else []
-        
+
         # Content frame for adding widgets
-        self.content = tk.Frame(self.card, bg=self._card_bg)
+        self.content = tk.Frame(card_body, bg=self._card_bg)
         self.content.grid(row=self._row, column=0, sticky="ew")
         self.content.columnconfigure(0, weight=1)
         self.content.bind("<Enter>", self._on_card_enter)
@@ -521,12 +529,9 @@ class SettingCard:
                 self.accent_bar.configure(bg=new_accent)
             except (tk.TclError, AttributeError):
                 pass
-            # Card body + border
+            # Card body + border (RoundedCard: fill/ring/surface repaint)
             try:
-                self.card.configure(
-                    bg=new_card_bg,
-                    highlightbackground=new_border,
-                )
+                self.card.retheme(new_card_bg, new_border, surface=new_bg)
             except (tk.TclError, AttributeError):
                 pass
             # Title + description labels
@@ -572,16 +577,35 @@ class ExpandableSection:
         """
         self.parent = parent
         self.palette = palette or {}
-        self._card_bg = self.palette.get("card_bg", self.palette.get("bg", COLOR_GRAY_800))
+        # Inset face: the theme's bg colour reads as a subtle sub-card
+        # inside the surrounding card_bg surface.
+        self._card_bg = self.palette.get("bg", self.palette.get("card_bg", COLOR_GRAY_800))
+        self._surface_bg = self.palette.get("card_bg", self.palette.get("bg", COLOR_GRAY_800))
+        self._border = self.palette.get("border_color", COLOR_GRAY_700)
         self._text = self.palette.get("text", COLOR_GRAY_200)
         self._muted = self.palette.get("muted", COLOR_GRAY_400)
         self._accent = accent_color or self.palette.get("accent", COLOR_ACCENT)
-        
+
         self._expanded = expanded
 
+        # Rounded inset card holding the toggle + collapsible content
+        self.card = RoundedCard(
+            parent,
+            fill=self._card_bg,
+            ring=self._border,
+            ring_width=1,
+            surface=self._surface_bg,
+            radius=8,
+            shadow=False,
+            margin=3,
+            inner=5,
+            lift_on_hover=False,
+        )
+        self.card.pack(fill="x", pady=8)
+
         # Toggle button
-        self.toggle_frame = tk.Frame(parent, bg=self._card_bg)
-        self.toggle_frame.pack(fill="x", pady=8)
+        self.toggle_frame = tk.Frame(self.card.body, bg=self._card_bg)
+        self.toggle_frame.pack(fill="x")
         # Tag this widget so the settings popup's recursive theme
         # walker can discover this ExpandableSection instance and
         # call ``update_theme`` on it when the user switches themes.
@@ -602,7 +626,7 @@ class ExpandableSection:
         self.toggle_btn.bind("<Leave>", self._on_leave)
         
         # Content frame
-        self.content = tk.Frame(parent, bg=self._card_bg)
+        self.content = tk.Frame(self.card.body, bg=self._card_bg)
         if expanded:
             self.content.pack(fill="x", pady=8)
         else:
@@ -620,7 +644,10 @@ class ExpandableSection:
     
     def _on_enter(self, event: tk.Event) -> None:
         """Hover highlight."""
-        self.toggle_btn.config(fg="#60a5fa")
+        # Fixed light-blue washes out on light card backgrounds; keep it
+        # only where it contrasts, else fall back to the theme accent.
+        self.toggle_btn.config(
+            fg=_theme_ensure_contrast(self._card_bg, "#60a5fa", self._accent))
     
     def _on_leave(self, event: tk.Event) -> None:
         """Restore normal color."""
@@ -641,16 +668,24 @@ class ExpandableSection:
         """
         try:
             self.palette = palette or {}
-            new_card_bg = self.palette.get("card_bg", self.palette.get("bg", self._card_bg))
+            new_card_bg = self.palette.get("bg", self.palette.get("card_bg", self._card_bg))
+            new_surface = self.palette.get("card_bg", self.palette.get("bg", self._surface_bg))
+            new_border = self.palette.get("border_color", self._border)
             new_text    = self.palette.get("text",     self._text)
             new_muted   = self.palette.get("muted",    self._muted)
             new_accent  = self.palette.get("accent",   self._accent)
 
-            self._card_bg = new_card_bg
-            self._text    = new_text
-            self._muted   = new_muted
-            self._accent  = new_accent
+            self._card_bg    = new_card_bg
+            self._surface_bg = new_surface
+            self._border     = new_border
+            self._text       = new_text
+            self._muted      = new_muted
+            self._accent     = new_accent
 
+            try:
+                self.card.retheme(new_card_bg, new_border, surface=new_surface)
+            except (tk.TclError, AttributeError):
+                pass
             try:
                 self.toggle_frame.configure(bg=new_card_bg)
             except (tk.TclError, AttributeError):
@@ -700,14 +735,18 @@ class HelpResourceCard:
         self._accent = self.palette.get("accent", COLOR_ACCENT)
         self._border = self.palette.get("border_color", COLOR_GRAY_700)
         
-        # Card frame
-        self.card = tk.Frame(
+        # Card frame — rounded, shadowed canvas card; contents live in .body
+        self.card = RoundedCard(
             parent,
-            bg=self._card_bg,
-            padx=16,
-            pady=12,
-            highlightthickness=1,
-            highlightbackground=self._border
+            fill=self._card_bg,
+            ring=self._border,
+            ring_width=1,
+            surface=self._bg,
+            radius=10,
+            shadow=True,
+            margin=4,
+            inner=14,
+            lift_on_hover=False,
         )
         self.card.pack(fill="x", pady=8)
         self.card.columnconfigure(1, weight=1)
@@ -715,10 +754,12 @@ class HelpResourceCard:
         # walker can discover this HelpResourceCard instance and
         # call ``update_theme`` on it when the user switches themes.
         self.card._fp_component = self
-        
+
+        card_body = self.card.body
+
         # Icon
         self.icon_label = tk.Label(
-            self.card,
+            card_body,
             text=icon,
             font=("Segoe UI", 13),  # Visual Refresh P3 plan section 4: was 16 — align with title_s_font
             fg=self._accent,
@@ -728,7 +769,7 @@ class HelpResourceCard:
         
         # Title
         self.title_label = tk.Label(
-            self.card,
+            card_body,
             text=title,
             font=("Segoe UI", 10, "bold"),
             fg=self._text,
@@ -736,19 +777,19 @@ class HelpResourceCard:
             anchor="w"
         )
         self.title_label.grid(row=0, column=1, sticky="w", padx=8)
-        
+
         # Action button
         self.action_btn = ttk.Button(
-            self.card,
+            card_body,
             text=action_text,
             command=action_command,
             width=12
         )
         self.action_btn.grid(row=0, column=2, sticky="e")
-        
+
         # Description
         self.desc_label = tk.Label(
-            self.card,
+            card_body,
             text=description,
             font=("Segoe UI", 9),
             fg=self._muted,
@@ -770,7 +811,10 @@ class HelpResourceCard:
         """Subtle border brighten on hover."""
         try:
             self.card.config(highlightbackground=self._hover_border)
-            self.title_label.config(fg=COLOR_WHITE)
+            # White reads great on dark cards but vanishes on light themes —
+            # pick whichever of white / near-black actually contrasts.
+            self.title_label.config(
+                fg=_theme_ensure_contrast(self._card_bg, COLOR_WHITE, "#1a1a1a"))
         except tk.TclError:
             pass
     
@@ -808,10 +852,7 @@ class HelpResourceCard:
             self._hover_border  = SettingCard._lighten(new_border, 20) if hasattr(SettingCard, '_lighten') else new_border
 
             try:
-                self.card.configure(
-                    bg=new_card_bg,
-                    highlightbackground=new_border,
-                )
+                self.card.retheme(new_card_bg, new_border, surface=new_bg)
             except (tk.TclError, AttributeError):
                 pass
             try:
@@ -895,15 +936,27 @@ class SidebarNav:
     
     def _create_nav_button(self, parent, cat_id: str, label: str, icon: str) -> None:
         """Create a navigation button."""
-        btn_frame = tk.Frame(parent, bg=self._sidebar_bg, cursor="hand2")
-        
+        # Rounded pill; bg config repaints the rounded shape (see RoundedCard)
+        btn_frame = RoundedCard(
+            parent,
+            fill=self._sidebar_bg,
+            ring=self._border,
+            ring_width=1,
+            radius=8,
+            shadow=False,
+            margin=3,
+            inner=3,
+            lift_on_hover=False,
+        )
+        body = btn_frame.body
+
         # Active indicator (hidden / same as bg by default)
-        indicator = tk.Frame(btn_frame, bg=self._sidebar_bg, width=3)
+        indicator = tk.Frame(body, bg=self._sidebar_bg, width=3)
         indicator.pack(side="left", fill="y")
-        
+
         # Button content
-        content = tk.Frame(btn_frame, bg=self._sidebar_bg, cursor="hand2")
-        content.pack(side="left", fill="x", expand=True, padx=12, pady=10)
+        content = tk.Frame(body, bg=self._sidebar_bg, cursor="hand2")
+        content.pack(side="left", fill="x", expand=True, padx=10, pady=9)
         
         icon_label = tk.Label(
             content,
@@ -942,22 +995,26 @@ class SidebarNav:
             if btn_frame.cat_id != self._selected_category:
                 hover_bg = self._lighten(self._sidebar_bg, 6)
                 try:
+                    btn_frame.configure(bg=hover_bg)
+                    indicator.configure(bg=hover_bg)
                     label_widget.config(fg=self._accent, bg=hover_bg)
                     icon_label.config(fg=self._accent, bg=hover_bg)
                     content.config(bg=hover_bg)
                 except tk.TclError:
                     pass
-        
+
         def on_leave(event=None):
             if btn_frame.cat_id != self._selected_category:
                 try:
+                    btn_frame.configure(bg=self._sidebar_bg)
+                    indicator.configure(bg=self._sidebar_bg)
                     label_widget.config(fg=self._text, bg=self._sidebar_bg)
                     icon_label.config(fg=self._muted, bg=self._sidebar_bg)
                     content.config(bg=self._sidebar_bg)
                 except tk.TclError:
                     pass
-        
-        for w in [btn_frame, content, icon_label, label_widget]:
+
+        for w in [btn_frame, content, icon_label, label_widget, indicator]:
             w.bind("<Button-1>", on_click)
             w.bind("<Enter>", on_enter)
             w.bind("<Leave>", on_leave)
@@ -988,7 +1045,7 @@ class SidebarNav:
                 new_btn.label_widget.config(fg=self._accent, bg=active_bg)
                 new_btn.icon_label.config(fg=self._accent, bg=active_bg)
                 new_btn.content.config(bg=active_bg)
-                new_btn.config(bg=self._sidebar_bg)
+                new_btn.config(bg=active_bg)
             except (tk.TclError, AttributeError):
                 pass
         
@@ -1045,16 +1102,14 @@ class SidebarNav:
         # Update all nav buttons
         for cat_id, btn_frame in self._buttons.items():
             try:
-                btn_frame.configure(bg=new_bg)
+                is_selected = (cat_id == self._selected_category)
+                active_bg = self._lighten(new_bg, 8) if is_selected else new_bg
+                btn_frame.retheme(active_bg, new_border, surface=new_bg)
                 if hasattr(btn_frame, 'indicator'):
-                    is_selected = (cat_id == self._selected_category)
                     ind_bg = new_accent if is_selected else new_bg
                     btn_frame.indicator.configure(bg=ind_bg)
                 if hasattr(btn_frame, 'content'):
-                    cont_bg = new_bg
-                    if is_selected:
-                        cont_bg = self._lighten(new_bg, 8)
-                    btn_frame.content.configure(bg=cont_bg)
+                    btn_frame.content.configure(bg=active_bg)
                 if hasattr(btn_frame, 'icon_label'):
                     icon_fg = new_accent if is_selected else new_muted
                     icon_bg = self._lighten(new_bg, 8) if is_selected else new_bg
@@ -1119,18 +1174,23 @@ class CloudProviderCard:
         self.accent_bar = tk.Frame(self.outer, bg=self.STATUS_COLORS["not_connected"], width=3)
         self.accent_bar.pack(side="left", fill="y")
         
-        # Card body
-        self.card = tk.Frame(
+        # Card body — rounded, shadowed canvas card; contents live in .body
+        self.card = RoundedCard(
             self.outer,
-            bg=self._card_bg,
-            padx=16,
-            pady=12,
-            highlightthickness=1,
-            highlightbackground=self._border
+            fill=self._card_bg,
+            ring=self._border,
+            ring_width=1,
+            surface=self._bg,
+            radius=10,
+            shadow=True,
+            margin=4,
+            inner=14,
+            lift_on_hover=False,
         )
         self.card.pack(side="left", fill="both", expand=True)
         self.card.columnconfigure(1, weight=1)
-        
+        self.card_body = self.card.body
+
         # Summary row (always visible)
         self._build_summary_row()
         
@@ -1141,7 +1201,7 @@ class CloudProviderCard:
         """Build the always-visible summary row."""
         # Icon
         icon = tk.Label(
-            self.card,
+            self.card_body,
             text=self.ux_info["icon_char"],
             font=("Segoe UI", 14, "bold"),
             fg=self._accent,
@@ -1151,7 +1211,7 @@ class CloudProviderCard:
         
         # Name
         name = tk.Label(
-            self.card,
+            self.card_body,
             text=self.ux_info["display_name"],
             font=("Segoe UI", 11, "bold"),
             fg=self._text,
@@ -1162,7 +1222,7 @@ class CloudProviderCard:
         
         # Status badge
         self.status_badge = StatusBadge.create(
-            self.card,
+            self.card_body,
             "Not connected",
             "not_connected",
             "small"
@@ -1171,7 +1231,7 @@ class CloudProviderCard:
         
         # Expand toggle
         self.toggle_label = tk.Label(
-            self.card,
+            self.card_body,
             text="▶",
             font=("Segoe UI", 10),
             fg=self._muted,
@@ -1185,7 +1245,7 @@ class CloudProviderCard:
     
     def _build_expandable_content(self) -> None:
         """Build the expandable content area."""
-        self.content = tk.Frame(self.card, bg=self._card_bg)
+        self.content = tk.Frame(self.card_body, bg=self._card_bg)
         self.content.grid(row=1, column=0, columnspan=4, sticky="ew", pady=12)
         self.content.grid_remove()
         
@@ -1293,7 +1353,7 @@ class CloudProviderCard:
         if not hasattr(self.app, "_cloud_card_refs"):
             self.app._cloud_card_refs = {}
             
-        dot_canvas = tk.Canvas(self.card, width=1, height=1, bg=self._card_bg, highlightthickness=0)
+        dot_canvas = tk.Canvas(self.card_body, width=1, height=1, bg=self._card_bg, highlightthickness=0)
         dot_id = dot_canvas.create_oval(0, 0, 1, 1, fill=self.STATUS_COLORS["not_connected"])
         
         self.app._cloud_card_refs[self.provider_key] = {
@@ -1350,7 +1410,7 @@ class CloudProviderCard:
         try:
             self.status_badge.destroy()
             self.status_badge = StatusBadge.create(
-                self.card,
+                self.card_body,
                 status_text,
                 status,
                 "small"
@@ -1391,10 +1451,7 @@ class CloudProviderCard:
             except (tk.TclError, AttributeError):
                 pass
             try:
-                self.card.configure(
-                    bg=new_card_bg,
-                    highlightbackground=new_border,
-                )
+                self.card.retheme(new_card_bg, new_border, surface=new_bg)
             except (tk.TclError, AttributeError):
                 pass
             try:

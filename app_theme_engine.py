@@ -243,6 +243,13 @@ class FrogPaperAppThemeMixin:
                         child.configure(bg=pal["panel"])
                         # Recurse into frame children
                         self._retheme_child_widgets(child, pal)
+                    elif isinstance(child, tk.Canvas) and hasattr(child, "retheme"):
+                        # Rounded gallery card: repaint its own surface, then
+                        # retheme the contents it hosts.
+                        child.retheme(fill=pal["panel"],
+                                      ring=pal.get("border_color", pal["panel2"]),
+                                      surface=pal["bg"])
+                        self._retheme_child_widgets(child.body, pal)
                     elif isinstance(child, tk.Label):
                         # Determine foreground based on actual font size.
                         # Small fonts (≤9pt) get muted colour; larger get text colour.
@@ -534,6 +541,15 @@ class FrogPaperAppThemeMixin:
         self.current_theme_name = theme_name
         pal = THEMES.get(self.current_theme_name, THEMES["darkforest"])
 
+        # Window title bars follow the theme too: dark caption on dark
+        # themes, light on light ones.  Every window re-reads this on its
+        # next chrome poll (see ui_effects.WindowChromeTracker).
+        try:
+            from ui_effects import set_window_dark_mode, is_dark_palette
+            set_window_dark_mode(is_dark_palette(pal))
+        except Exception:
+            pass
+
         self.root.configure(bg=pal["bg"])
         style = ttk.Style(self.root)
 
@@ -676,6 +692,24 @@ class FrogPaperAppThemeMixin:
             bordercolor=[("focus", focus_color)],
         )
 
+        # Menubuttons (e.g. "Apply Style") share the button-hover sprite, so
+        # without a foreground map their label stayed dark-on-dark-green on
+        # hover while plain buttons switched to readable text.
+        style.configure("TMenubutton",
+            background=pal["panel2"],
+            foreground=plain_btn_fg,
+            relief="flat",
+            borderwidth=0,
+            padding=(8, 5),
+            focusthickness=1,
+            focuscolor=focus_color,
+        )
+        style.map("TMenubutton",
+            background=[("active", hover_color), ("hover", hover_color), ("pressed", pal["tabsel"])],
+            foreground=[("active", hover_fg), ("hover", hover_fg), ("pressed", pressed_btn_fg)],
+            relief=[("active", "flat"), ("hover", "flat"), ("pressed", "flat")],
+        )
+
         style.configure("Accent.TButton",
             background=accent,
             foreground=accent_btn_fg,
@@ -730,7 +764,20 @@ class FrogPaperAppThemeMixin:
         )
         style.map("TCombobox",
             fieldbackground=[("focus", pal["panel2"]), ("readonly", pal["bg"])],
-            foreground=[("readonly", pal["text"])],
+            # Readonly dropdowns paint the button-hover/pressed sprites on
+            # hover, so they need the button state colours.  Editable
+            # fields keep the dark textbox-hover face — pal["text"] is the
+            # readable colour there (button hover_fg can be near-black on
+            # bright hover surfaces like frogswamp's lime, which would be
+            # invisible on the dark textbox face).  Combined specs must
+            # precede the generic ones: ttk uses the first match.
+            foreground=[("readonly hover", hover_fg),
+                        ("readonly active", hover_fg),
+                        ("readonly pressed", pressed_btn_fg),
+                        ("hover", pal["text"]),
+                        ("active", pal["text"]),
+                        ("pressed", pal["text"]),
+                        ("readonly", pal["text"])],
             selectbackground=[("active", hover_color), ("readonly", pal["selected_bg"])],
         )
 
@@ -783,8 +830,13 @@ class FrogPaperAppThemeMixin:
         )
         # Custom style name for FrogPaper's own bars: sv_ttk re-applies its own
         # palette on <<ThemeChanged>>, which repainted these bars Windows blue.
+        # background must be the TRough colour, not accent: the trough/pbar
+        # sprites render at native 5px height centred in the widget, so an
+        # accent widget background showed as solid bars above and below the
+        # track.  With panel2 the empty area is indistinguishable from the
+        # trough and only the accent fill reads as the bar.
         style.configure("Frog.Horizontal.TProgressbar",
-            background=accent,
+            background=pal["panel2"],
             troughcolor=pal["panel2"],
             borderwidth=0,
             relief="flat",
@@ -794,7 +846,7 @@ class FrogPaperAppThemeMixin:
             bordercolor=pal["panel2"],
         )
         style.map("Frog.Horizontal.TProgressbar",
-            background=[("active", accent), ("!active", accent)],
+            background=[("active", pal["panel2"]), ("!active", pal["panel2"])],
         )
         style.configure("Vertical.TProgressbar",
             background=accent,
@@ -1114,6 +1166,16 @@ class FrogPaperAppThemeMixin:
         except Exception:
             pass
 
+        # Tk 9 syncs -foreground/-background widget options on comboboxes
+        # whenever the ttk theme changes.  Those explicit options override
+        # the TCombobox style map, so hover/active text colours never
+        # applied (dark text stuck on the dark hover face).  Release them
+        # now and again on the idle pass below, after async theme events.
+        try:
+            self._release_combobox_style_overrides()
+        except Exception as e:
+            logger.debug("combobox override release failed: %s", e)
+
         # ── Keyboard focus visibility pass ──
         # Every classic (tk) button-like widget gets a visible focus ring
         # so keyboard users can see where they are. Re-runs on every
@@ -1334,6 +1396,45 @@ class FrogPaperAppThemeMixin:
             self._retheme_sv_ttk_classic_widgets(pal)
         except Exception:
             pass
+        try:
+            self._release_combobox_style_overrides()
+        except Exception:
+            pass
+
+    def _release_combobox_style_overrides(self):
+        """Clear explicit -foreground/-background on ttk comboboxes.
+
+        Tk 9 writes the resolved style colours into the combobox widget
+        options on every <<ThemeChanged>>.  Widget options beat the style
+        map, so the hover/active foreground entries added by apply_theme
+        were ignored — readonly dropdowns (Sort, Tag, ...) kept dark text
+        on the dark button-hover face.  Resetting the options to "" hands
+        colouring back to the TCombobox style, which handles every state.
+        """
+        def _walk(widget):
+            try:
+                children = widget.winfo_children()
+            except Exception:
+                return
+            for child in children:
+                try:
+                    if "Combobox" in child.winfo_class():
+                        dirty = False
+                        for opt in ("foreground", "background"):
+                            try:
+                                if child.cget(opt):
+                                    child.configure({opt: ""})
+                                    dirty = True
+                            except Exception:
+                                pass
+                        if dirty:
+                            logger.debug("Released combobox colour "
+                                         "override on %s", child)
+                except Exception:
+                    pass
+                _walk(child)
+
+        _walk(self.root)
 
     def _apply_ui_effects(self, pal, accent, border):
         """Apply visual enhancements (rounded buttons, shadows, etc.)."""

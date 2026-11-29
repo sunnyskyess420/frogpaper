@@ -32,6 +32,8 @@ except ImportError:
 from tkinter import ttk, simpledialog
 from PIL import ImageTk, ImageEnhance, ImageColor
 
+from rounded_card import RoundedCard, install_card_hover
+
 try:
     from set_wallpaper import set_wallpaper, collect_wallpapers
 except (ImportError, AttributeError):
@@ -65,6 +67,20 @@ except ImportError:
     PINNED_DROPDOWNS_AVAILABLE = False
 
 logger = logging.getLogger(__name__)
+
+
+def _card_content_children(card):
+    """Widgets holding a card's contents.
+
+    ``RoundedCard`` hosts its children in ``body`` (a plain Frame), so
+    ``card.winfo_children()`` only yields that frame — selection-highlight
+    loops must look one level deeper or the labels never get recoloured.
+    Plain ``tk.Frame`` cards hold their children directly.
+    """
+    body = getattr(card, "body", None)
+    if body is not None:
+        return body.winfo_children()
+    return card.winfo_children()
 
 
 class GalleryTab:
@@ -297,29 +313,33 @@ class GalleryTab:
         view_row = ttk.Frame(filter_frame)
         view_row.pack(fill='x', pady=(0, 8))
 
-        ttk.Label(view_row, text="View:", font=app.small_font).pack(side='left', padx=(0, 4))
+        _tab_font = getattr(app, "tab_font", app.small_font)
+        ttk.Label(view_row, text="View:", font=_tab_font).pack(side='left', padx=(0, 4))
         app.gallery_view_var = tk.StringVar(value="Gallery")
-        ttk.Radiobutton(view_row, text="Gallery", variable=app.gallery_view_var,
-                        value="Gallery", command=app._on_gallery_view_changed).pack(side='left', padx=(0, 4))
-        ttk.Radiobutton(view_row, text="Favs", variable=app.gallery_view_var,
-                        value="Favorites", command=app._on_gallery_view_changed).pack(side='left', padx=(0, 4))
-        ttk.Radiobutton(view_row, text="Styled", variable=app.gallery_view_var,
-                        value="Styled", command=app._on_gallery_view_changed).pack(side='left', padx=(0, 4))
-        ttk.Radiobutton(view_row, text="Manual", variable=app.gallery_view_var,
-                        value="Manual", command=app._on_gallery_view_changed).pack(side='left', padx=(0, 4))
+        # ttk widgets take fonts via the theme style, not a -font option.
+        _rb_kwargs = {}
+        try:
+            ttk.Style().configure("GalleryView.TRadiobutton", font=_tab_font)
+            _rb_kwargs["style"] = "GalleryView.TRadiobutton"
+        except Exception:
+            pass
+        for _v, _t in (("Gallery", "Gallery"), ("Favorites", "Favs"),
+                       ("Styled", "Styled"), ("Manual", "Manual")):
+            ttk.Radiobutton(view_row, text=_t, variable=app.gallery_view_var,
+                            value=_v, command=app._on_gallery_view_changed,
+                            **_rb_kwargs).pack(side='left', padx=(0, 4))
 
         ttk.Separator(view_row, orient="vertical").pack(side="left", padx=(4, 4), fill="y")
 
         # Even distribution spacer between View and Ratio groups
         ttk.Frame(view_row).pack(side="left", fill="x", expand=True)
 
-        ttk.Label(view_row, text="Ratio:", font=app.small_font).pack(side='left', padx=(0, 4))
-        ttk.Radiobutton(view_row, text="16:9", variable=app.gallery_view_var,
-                        value="Ratio 16:9", command=app._on_gallery_view_changed).pack(side='left', padx=(0, 4))
-        ttk.Radiobutton(view_row, text="Portrait", variable=app.gallery_view_var,
-                        value="Ratio 9:16", command=app._on_gallery_view_changed).pack(side='left', padx=(0, 4))
-        ttk.Radiobutton(view_row, text="Square", variable=app.gallery_view_var,
-                        value="Ratio 1:1", command=app._on_gallery_view_changed).pack(side='left', padx=(0, 4))
+        ttk.Label(view_row, text="Ratio:", font=_tab_font).pack(side='left', padx=(0, 4))
+        for _v, _t in (("Ratio 16:9", "16:9"), ("Ratio 9:16", "Portrait"),
+                       ("Ratio 1:1", "Square")):
+            ttk.Radiobutton(view_row, text=_t, variable=app.gallery_view_var,
+                            value=_v, command=app._on_gallery_view_changed,
+                            **_rb_kwargs).pack(side='left', padx=(0, 4))
 
         # Row 2: Image Actions - what to do with selected image
         action_row = ttk.Frame(filter_frame)
@@ -537,8 +557,9 @@ class GalleryTab:
         # well: a later bind_all silently replaces the earlier handler, so
         # which one would win depends on build order.
 
-
-        
+        # Consistent hover-lift on every gallery card (bind_all covers
+        # lazily created thumbnails and heart buttons too).
+        install_card_hover(app.root)
 
         app.load_gallery()  # Initial load
 
@@ -748,18 +769,18 @@ class GalleryTab:
     def _create_placeholder_card(self, img_path, row, col, index, pal, border):
         """Create a placeholder card without loading the thumbnail (for lazy loading)."""
         app = self.app
-        card = tk.Frame(app.gallery_inner, bg=pal["panel"],
-                        highlightthickness=1, highlightbackground=border, bd=0)
+        card = RoundedCard(app.gallery_inner, fill=pal["panel"], ring=border,
+                           surface=pal["bg"])
         card.grid(row=row, column=col, padx=6, pady=6, sticky='nsew')
         card.columnconfigure(0, weight=1)
 
         # Placeholder label
-        placeholder = tk.Label(card, text="Loading...", bg=pal["panel"], fg=pal["muted"],
+        placeholder = tk.Label(card.body, text="Loading...", bg=pal["panel"], fg=pal["muted"],
                              font=app.small_font, width=30, height=8)
         placeholder.grid(row=0, column=0, pady=(4, 4), padx=4)
 
         # Name label
-        name_label = tk.Label(card, text=img_path.name,
+        name_label = tk.Label(card.body, text=img_path.name,
                              wraplength=220, height=2, font=app.small_font,
                              bg=pal["panel"], fg=pal["text"],
                              anchor="w", justify="left", padx=6, pady=2)
@@ -773,19 +794,19 @@ class GalleryTab:
             info_text = f"{w_px}\u00d7{h_px}  \u2022  {size_str}" if w_px and h_px else size_str
         except Exception:
             info_text = ""
-        info_label = tk.Label(card, text=info_text, fg=pal["muted"], font=app.tinyfont,
+        info_label = tk.Label(card.body, text=info_text, fg=pal["muted"], font=app.tinyfont,
                               bg=pal["panel"], anchor="w", justify="left", padx=6, pady=0)
         info_label.grid(row=2, column=0, sticky='ew')
 
         # Tags label
         tags = get_tags_for_image(img_path) or []
-        tags_label = tk.Label(card, text=', '.join(tags[:3]),
+        tags_label = tk.Label(card.body, text=', '.join(tags[:3]),
                               fg=pal.get("tag_fg", pal["muted"]), font=app.small_font,
                               bg=pal["panel"], anchor="w", justify="left", padx=6, pady=4)
         tags_label.grid(row=3, column=0, sticky='ew')
 
         # Heart button (positioned in bottom-right corner)
-        heart_btn = self._create_heart_button(card, img_path, pal)
+        heart_btn = self._create_heart_button(card.body, img_path, pal)
         if heart_btn:
             heart_btn.place(relx=1.0, rely=1.0, x=-12, y=-12, anchor="se")  # Adjusted for larger icon
 
@@ -847,7 +868,7 @@ class GalleryTab:
                             return
                         try:
                             _placeholder.destroy()
-                            label = tk.Label(_card, image=_thumb, bg=_pal["panel"])
+                            label = tk.Label(_card.body, image=_thumb, bg=_pal["panel"])
                             label.image = _thumb  # keep the PhotoImage alive
                             label.grid(row=0, column=0, pady=(4, 4), padx=4)
                             label.bind('<Button-1>', lambda e, p=_img_path, idx=_index: app.on_card_click(e, p, idx))
@@ -875,7 +896,7 @@ class GalleryTab:
                                 app.thumb_cache.clear()
                             app.thumb_cache[_path_str] = thumb
                             _placeholder.destroy()
-                            label = tk.Label(_card, image=thumb, bg=_pal["panel"])
+                            label = tk.Label(_card.body, image=thumb, bg=_pal["panel"])
                             label.image = thumb  # keep the PhotoImage alive
                             label.grid(row=0, column=0, pady=(4, 4), padx=4)
                             label.bind('<Button-1>', lambda e, p=_img_path, idx=_index: app.on_card_click(e, p, idx))
@@ -994,15 +1015,15 @@ class GalleryTab:
         cols = min(3, max(1, app.gallery_manual_canvas.winfo_width() // 260))
         row, col = index // cols, index % cols
 
-        card = tk.Frame(app.gallery_manual_inner, bg=pal["panel"],
-                       highlightthickness=1, highlightbackground=border, bd=0)
+        card = RoundedCard(app.gallery_manual_inner, fill=pal["panel"], ring=border,
+                           surface=pal["bg"])
         card.grid(row=row, column=col, padx=6, pady=6, sticky='nsew')
         card.columnconfigure(0, weight=1)
 
         # Thumbnail — decoded off the UI thread when not cached (perf)
         try:
             label = self._attach_card_thumb(
-                card, pal, img_path,
+                card.body, pal, img_path,
                 pack_kwargs={"pady": (4, 4), "padx": 4},
                 on_click=lambda e, p=img_path: app._select_manual_image(p),
                 on_double=lambda e, p=img_path: app.set_gallery_image_as_wallpaper(p),
@@ -1014,10 +1035,10 @@ class GalleryTab:
 
         except Exception as e:
             logger.error(f"Manual thumbnail error for {img_path}: {e}")
-            tk.Label(card, text=f'❌ {img_path.name}', bg='red', fg='white').pack()
+            tk.Label(card.body, text=f'❌ {img_path.name}', bg='red', fg='white').pack()
 
         # Name label
-        name_label = tk.Label(card, text=img_path.name,
+        name_label = tk.Label(card.body, text=img_path.name,
                              wraplength=220, height=2, font=app.small_font,
                              bg=pal["panel"], fg=pal["text"],
                              anchor="w", justify="left", padx=6, pady=2)
@@ -1032,21 +1053,21 @@ class GalleryTab:
             info_text = f"{w_px}\u00d7{h_px}  \u2022  {size_str}" if w_px and h_px else size_str
         except Exception:
             info_text = ""
-        info_label = tk.Label(card, text=info_text, fg=pal["muted"], font=app.tinyfont,
+        info_label = tk.Label(card.body, text=info_text, fg=pal["muted"], font=app.tinyfont,
                               bg=pal["panel"], anchor="w", justify="left", padx=6, pady=0)
         info_label.pack(fill="x")
         info_label.bind('<Button-1>', lambda e, p=img_path: app._select_manual_image(p, ctrl=((e.state & 0x4) != 0)))
 
         # Tags label
         tags = get_tags_for_image(img_path) or []
-        tags_label = tk.Label(card, text=', '.join(tags[:3]),
+        tags_label = tk.Label(card.body, text=', '.join(tags[:3]),
                               fg=pal.get("tag_fg", pal["muted"]), font=app.small_font,
                               bg=pal["panel"], anchor="w", justify="left", padx=6, pady=4)
         tags_label.pack(fill="x")
         tags_label.bind('<Button-1>', lambda e, p=img_path: app._select_manual_image(p, ctrl=((e.state & 0x4) != 0)))
 
         # Heart button (positioned in bottom-right corner)
-        heart_btn = self._create_heart_button(card, img_path, pal)
+        heart_btn = self._create_heart_button(card.body, img_path, pal)
         if heart_btn:
             heart_btn.place(relx=1.0, rely=1.0, x=-12, y=-12, anchor="se")  # Adjusted for larger icon
 
@@ -1059,15 +1080,15 @@ class GalleryTab:
         cols = min(3, max(1, app.gallery_styled_canvas.winfo_width() // 260))
         row, col = index // cols, index % cols
 
-        card = tk.Frame(app.gallery_styled_inner, bg=pal["panel"],
-                       highlightthickness=1, highlightbackground=border, bd=0)
+        card = RoundedCard(app.gallery_styled_inner, fill=pal["panel"], ring=border,
+                           surface=pal["bg"])
         card.grid(row=row, column=col, padx=6, pady=6, sticky='nsew')
         card.columnconfigure(0, weight=1)
 
         # Thumbnail — decoded off the UI thread when not cached (perf)
         try:
             label = self._attach_card_thumb(
-                card, pal, img_path,
+                card.body, pal, img_path,
                 pack_kwargs={"pady": (4, 4), "padx": 4},
                 on_click=lambda e, p=img_path: app._select_styled_image(p),
                 on_double=lambda e, p=img_path: app.set_gallery_image_as_wallpaper(p),
@@ -1079,10 +1100,10 @@ class GalleryTab:
 
         except Exception as e:
             logger.error(f"Styled thumbnail error for {img_path}: {e}")
-            tk.Label(card, text=f'❌ {img_path.name}', bg='red', fg='white').pack()
+            tk.Label(card.body, text=f'❌ {img_path.name}', bg='red', fg='white').pack()
 
         # Name label
-        name_label = tk.Label(card, text=img_path.name,
+        name_label = tk.Label(card.body, text=img_path.name,
                              wraplength=220, height=2, font=app.small_font,
                              bg=pal["panel"], fg=pal["text"],
                              anchor="w", justify="left", padx=6, pady=2)
@@ -1097,21 +1118,21 @@ class GalleryTab:
             info_text = f"{w_px}\u00d7{h_px}  \u2022  {size_str}" if w_px and h_px else size_str
         except Exception:
             info_text = ""
-        info_label = tk.Label(card, text=info_text, fg=pal["muted"], font=app.tinyfont,
+        info_label = tk.Label(card.body, text=info_text, fg=pal["muted"], font=app.tinyfont,
                               bg=pal["panel"], anchor="w", justify="left", padx=6, pady=0)
         info_label.pack(fill="x")
         info_label.bind('<Button-1>', lambda e, p=img_path: app._select_styled_image(p, ctrl=((e.state & 0x4) != 0)))
 
         # Tags label (fall back to original image's tags for styled copies)
         tags = self._get_tags_with_fallback(img_path)
-        tags_label = tk.Label(card, text=', '.join(tags[:3]),
+        tags_label = tk.Label(card.body, text=', '.join(tags[:3]),
                               fg=pal.get("tag_fg", pal["muted"]), font=app.small_font,
                               bg=pal["panel"], anchor="w", justify="left", padx=6, pady=4)
         tags_label.pack(fill="x")
         tags_label.bind('<Button-1>', lambda e, p=img_path: app._select_styled_image(p, ctrl=((e.state & 0x4) != 0)))
 
         # Heart button (positioned in bottom-right corner)
-        heart_btn = self._create_heart_button(card, img_path, pal)
+        heart_btn = self._create_heart_button(card.body, img_path, pal)
         if heart_btn:
             heart_btn.place(relx=1.0, rely=1.0, x=-12, y=-12, anchor="se")
 
@@ -2644,8 +2665,8 @@ class GalleryTab:
         for card_idx, (i, item, path) in enumerate(rows):
 
             border = pal.get("border_color", pal["panel2"])
-            card = tk.Frame(ui["inner"], bd=0, padx=0, pady=0, bg=pal["panel"],
-                            highlightthickness=1, highlightbackground=border)
+            card = RoundedCard(ui["inner"], fill=pal["panel"], ring=border,
+                               surface=pal["bg"])
 
             card.grid(row=row, column=col, padx=6, pady=6, sticky='nsew')
             card.columnconfigure(0, weight=1)
@@ -2653,7 +2674,7 @@ class GalleryTab:
             if path and path.exists():
 
                 self._attach_card_thumb(
-                    card, pal, path,
+                    card.body, pal, path,
                     on_click=lambda e, p=path, d=item, u=ui, cidx=card_idx: app._on_fav_card_click(e, p, d, u, cidx),
                     on_double=lambda e, p=path, d=item, u=ui: app._double_click_visual_item(u, p, d),
                     on_context=lambda e, p=path: app.show_gallery_context_menu(e, p),
@@ -2664,7 +2685,7 @@ class GalleryTab:
                 snippet = (item.get("theme_sentence") or item.get("prompt") or "")[:100]
 
                 tl = tk.Label(
-                    card,
+                    card.body,
                     text=snippet + ("…" if len(snippet) == 100 else ""),
                     wraplength=220,
                     justify="left",
@@ -2681,7 +2702,7 @@ class GalleryTab:
             # Filename label — matches Gallery view style
             filename_text = path.name if path else ((item.get("theme_sentence") or item.get("prompt") or "")[:40])
             name_label = tk.Label(
-                card,
+                card.body,
                 text=filename_text,
                 wraplength=220,
                 height=2,
@@ -2706,7 +2727,7 @@ class GalleryTab:
                     info_text = f"{w_px}\u00d7{h_px}  \u2022  {size_str}" if w_px and h_px else size_str
                 except Exception:
                     info_text = ""
-                info_lbl = tk.Label(card, text=info_text, fg=pal["muted"], font=app.tinyfont,
+                info_lbl = tk.Label(card.body, text=info_text, fg=pal["muted"], font=app.tinyfont,
                                     bg=pal["panel"], anchor="w", justify="left", padx=6, pady=0)
                 info_lbl.pack(fill="x")
                 info_lbl.bind("<Button-1>", lambda e, p=path, d=item, u=ui, cidx=card_idx: app._on_fav_card_click(e, p, d, u, cidx))
@@ -2714,7 +2735,7 @@ class GalleryTab:
             # Tags label — matches Gallery view (fall back to original image's tags)
             if path:
                 fav_tags = self._get_tags_with_fallback(path, fav_item=item)
-                fav_tags_label = tk.Label(card, text=', '.join(fav_tags[:3]),
+                fav_tags_label = tk.Label(card.body, text=', '.join(fav_tags[:3]),
                                           fg=pal.get("tag_fg", pal["muted"]), font=app.small_font,
                                           bg=pal["panel"], anchor="w", justify="left", padx=6, pady=4)
                 fav_tags_label.pack(fill="x")
@@ -2733,7 +2754,7 @@ class GalleryTab:
                         _fav_btn_bg = card.cget("bg")
                     except Exception:
                         pass
-                    heart_btn = tk.Button(card, image=heart_icon,
+                    heart_btn = tk.Button(card.body, image=heart_icon,
                                          bg=_fav_btn_bg,
                                          activebackground=pal.get("panel2", _fav_btn_bg),
                                          bd=0, highlightthickness=0,
@@ -3119,7 +3140,7 @@ class GalleryTab:
             hi = accent if is_sel else border
             card.config(bg=bg, highlightbackground=hi, highlightthickness=2 if is_sel else 1)
             name_label.config(bg=bg, fg=pal["text"])
-            for child in card.winfo_children():
+            for child in _card_content_children(card):
                 if isinstance(child, tk.Label) and child is not name_label:
                     child.config(bg=bg, fg=pal["text"])
                 elif isinstance(child, tk.Button):
@@ -3172,7 +3193,7 @@ class GalleryTab:
                 thickness = 1
 
             card.config(bg=bg, highlightbackground=hi, highlightthickness=thickness)
-            for child in card.winfo_children():
+            for child in _card_content_children(card):
                 if isinstance(child, tk.Label):
                     child.config(bg=bg)
                 elif isinstance(child, tk.Button):
@@ -3252,7 +3273,7 @@ class GalleryTab:
             card.config(bg=bg, highlightbackground=hi, highlightthickness=1 if not is_sel else 2)
             name_label.config(bg=bg, fg=pal["text"])
 
-            for child in card.winfo_children():
+            for child in _card_content_children(card):
                 if isinstance(child, tk.Label) and child is not name_label:
                     child.config(bg=bg)
                 elif isinstance(child, tk.Button):
@@ -3282,7 +3303,7 @@ class GalleryTab:
             card.config(bg=bg, highlightbackground=hi, highlightthickness=1 if not is_sel else 2)
             name_label.config(bg=bg, fg=pal["text"])
 
-            for child in card.winfo_children():
+            for child in _card_content_children(card):
                 if isinstance(child, tk.Label) and child is not name_label:
                     child.config(bg=bg)
                 elif isinstance(child, tk.Button):
@@ -3551,8 +3572,8 @@ class GalleryTab:
         app = self.app
         pal = app.THEMES.get(app.current_theme_name, app.THEMES["darkforest"])
         border = pal.get("border_color", pal["panel2"])
-        card = tk.Frame(app.gallery_inner, bg=pal["panel"],
-                        highlightthickness=1, highlightbackground=border, bd=0)
+        card = RoundedCard(app.gallery_inner, fill=pal["panel"], ring=border,
+                           surface=pal["bg"])
 
         card.grid(row=row, column=col, padx=6, pady=6, sticky='nsew')
 
@@ -3588,7 +3609,7 @@ class GalleryTab:
 
             
 
-            label = tk.Label(card, image=thumb, bg=pal["panel"])
+            label = tk.Label(card.body, image=thumb, bg=pal["panel"])
 
             label.image = thumb  # Keep reference
 
@@ -3615,13 +3636,13 @@ class GalleryTab:
 
             logger.error(f"Gallery thumbnail error for {img_path}: {e}")
 
-            tk.Label(card, text=f'❌ {img_path.name}', bg='red', fg='white').grid(row=0, column=0)
+            tk.Label(card.body, text=f'❌ {img_path.name}', bg='red', fg='white').grid(row=0, column=0)
 
         
 
         # Name + actions
 
-        name_label = tk.Label(card, text=img_path.name,
+        name_label = tk.Label(card.body, text=img_path.name,
                                wraplength=220, height=2, font=app.small_font, bg=pal["panel"], fg=pal["text"], anchor="w", justify="left",
                                padx=6, pady=2)
 
@@ -3642,13 +3663,13 @@ class GalleryTab:
         except Exception:
             info_text = ""
 
-        info_label = tk.Label(card, text=info_text, fg=pal["muted"], font=app.tinyfont,
+        info_label = tk.Label(card.body, text=info_text, fg=pal["muted"], font=app.tinyfont,
                               bg=pal["panel"], anchor="w", justify="left", padx=6, pady=0)
         info_label.grid(row=2, column=0, sticky='ew')
 
         tags = get_tags_for_image(img_path) or []
 
-        tags_label = tk.Label(card, text=', '.join(tags[:3]), fg=pal.get("tag_fg", pal["muted"]), font=app.small_font,
+        tags_label = tk.Label(card.body, text=', '.join(tags[:3]), fg=pal.get("tag_fg", pal["muted"]), font=app.small_font,
                               bg=pal["panel"], anchor="w", justify="left", padx=6, pady=4)
 
         tags_label.grid(row=3, column=0, sticky='ew')
@@ -3657,7 +3678,7 @@ class GalleryTab:
             sub.bind('<Button-1>', lambda e, p=img_path, idx=index: app.on_card_click(e, p, idx))
 
         # Heart button (positioned in bottom-right corner)
-        heart_btn = self._create_heart_button(card, img_path, pal)
+        heart_btn = self._create_heart_button(card.body, img_path, pal)
         if heart_btn:
             heart_btn.place(relx=1.0, rely=1.0, x=-12, y=-12, anchor="se")  # Adjusted for larger icon
 

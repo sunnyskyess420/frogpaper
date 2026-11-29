@@ -10,14 +10,14 @@ Pip is the official mascot of FROGPAPER. While he might look like he’s about t
 
 **FrogPaper** is a two-app wallpaper studio.
 
-- **FrogPaper Desktop — v1.9.1** (Windows 10/11). Built with Python and Tkinter. Connects to 6 AI image generation providers (Pollinations.ai, Cloudflare Workers AI, Hugging Face, Prodia, Replicate, Fal.ai) and gives you a complete creative workflow — structured prompt building with negative prompt presets, a visual gallery with tagging and style filters, slideshow automation, text overlays, and native Windows wallpaper integration.
+- **FrogPaper Desktop — v1.10.0** (Windows 10/11). Built with Python and Tkinter. Connects to 6 AI image generation providers (Pollinations.ai, Cloudflare Workers AI, Hugging Face, Prodia, Replicate, Fal.ai) and gives you a complete creative workflow — structured prompt building with negative prompt presets, a visual gallery with tagging and style filters, slideshow automation, text overlays, and native Windows wallpaper integration.
 - **FrogPaper Mobile — v1.12.0** (Android 7.0+). Built with Expo / React Native. Generates phone wallpapers from a prompt or the Build screen, keeps them on the phone, and rotates them as your wallpaper.
 
 No browser. No account. Just the apps and your imagination.
 
 | App | Current version | Platform | Stack |
 |---|---|---|---|
-| **FrogPaper Desktop** | 1.9.1 | Windows 10 / 11 | Python 3.11+, Tkinter |
+| **FrogPaper Desktop** | 1.10.0 | Windows 10 / 11 | Python 3.11+, Tkinter |
 | **FrogPaper Mobile** | 1.12.0 | Android 7.0+ | Expo / React Native |
 
 ---
@@ -470,6 +470,23 @@ Earlier Android releases: see the [frogpaper-mobile releases](https://github.com
 
 ## Desktop Changelog
 
+### v1.10.0 - Rounded Corners and Whole-App Polish
+
+**Gallery**
+- Every gallery card — Gallery, Favorites, Manual and Styled views — is now a rounded card with a soft drop shadow and rim highlight, matching the rounded buttons, with consistent lighten-on-hover across all four grids.
+
+**Buttons and controls**
+- Buttons have rounder corners plus a subtle edge, so the shape reads even on dark themes where the fill nearly matches the background.
+- Fixed button and dropdown text rendering white-on-light or dark-on-dark on hover — readable on every theme, in every state.
+- Dropdown popups dock flush against their fields instead of floating above them; pinned-star hover colors respect light themes.
+- Progress bar gained a glossy bevel; the stray accent bars above and below it are gone; field borders render solid.
+
+**Settings**
+- Setting cards, cloud-provider cards, help cards, expandable sections and the sidebar navigation pills are all rounded; the Settings window itself has rounded corners on Windows 11.
+
+**Details**
+- Sidebar scrollbar only appears while hovering the sidebar; headings use Segoe UI Variable on Windows 11; gallery view labels bumped to 10px.
+
 ### v1.9.1 - How to Build a Prompt
 
 **Help**
@@ -844,7 +861,7 @@ Earlier Android releases: see the [frogpaper-mobile releases](https://github.com
 
 ## System Requirements
 
-### Desktop (v1.9.1)
+### Desktop (v1.10.0)
 
 | Requirement | Minimum | Recommended |
 |---|---|---|

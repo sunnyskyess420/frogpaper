@@ -641,59 +641,10 @@ class PinnedCombobox(ttk.Combobox):
             self._popup_window.grab_set()
         
         self._popup_window.configure(bg=bg_color)
-        
-        # Get pinned items
-        pinned_list = _mgr.get_pinned(self._category) if _mgr else []
-        
-        # Separate into pinned and unpinned lists
-        pinned_items = []
-        unpinned_items = []
-        
-        for val in self._base_values:
-            if val:
-                if val in pinned_list:
-                    pinned_items.append(val)
-                else:
-                    unpinned_items.append(val)
-        
-        # Sort both lists alphabetically
-        pinned_items.sort()
-        unpinned_items.sort()
-        
-        # Position below the combobox with screen boundary checking
-        x = self.winfo_rootx()
-        y = self.winfo_rooty() + self.winfo_height()
-        
-        # Get screen dimensions
-        screen_width = self._popup_window.winfo_screenwidth()
-        screen_height = self._popup_window.winfo_screenheight()
-        
-        # Calculate popup height (estimate based on content)
-        popup_height = 100  # Base height
-        if pinned_items:
-            popup_height += len(pinned_items) * 28 + 40  # Favorites section
-        if unpinned_items:
-            popup_height += min(280, len(unpinned_items) * 28 + 20)  # Available section
-        if len([v for v in self._base_values if v]) > FILTER_MIN_ITEMS:
-            popup_height += 34  # filter box sits above the list
-        
-        # Adjust y position if popup would extend beyond screen bottom
-        if y + popup_height > screen_height:
-            # Position above the combobox instead
-            y = self.winfo_rooty() - popup_height - 5
-            # Ensure it doesn't go off top of screen
-            if y < 0:
-                y = 5
-        
-        # Adjust x position if popup would extend beyond screen right edge
-        popup_width = 300  # Estimated width
-        if x + popup_width > screen_width:
-            x = screen_width - popup_width - 10
-            # Ensure it doesn't go off left edge
-            if x < 0:
-                x = 10
-        
-        self._popup_window.wm_geometry(f"+{x}+{y}")
+
+        # Position is computed by _position_popup() once the content has
+        # been laid out — the old pre-layout height estimate used to flip
+        # the popup above the field with a gap whenever it guessed wrong.
         
         # Create main frame
         frame = tk.Frame(self._popup_window, bg=bg_color)
@@ -798,6 +749,12 @@ class PinnedCombobox(ttk.Combobox):
         self._popup_window.bind("<FocusOut>", on_focus_out)
         
         self._popup_window.bind("<Escape>", lambda e: self._close_popup())
+
+        # Now that the content has a real size, dock the popup flush
+        # against this combobox (below it, or above only when there is
+        # genuinely no room below).
+        self._position_popup()
+
         # Keyboard: start focus where typing should land - the filter box when
         # the list is long enough to have one, otherwise the popup itself so
         # Tab can reach the star buttons and item rows.
@@ -809,6 +766,44 @@ class PinnedCombobox(ttk.Combobox):
         except Exception:
             pass
     
+    def _position_popup(self) -> None:
+        """Dock the popup flush against its combobox using the REAL size.
+
+        Below the field by default; flips above only when the rendered
+        popup genuinely doesn't fit underneath. Horizontal position is
+        clamped to the screen with the true width (the old code guessed
+        300px while the canvas can request up to ~420px).
+        """
+        win = self._popup_window
+        if win is None or not win.winfo_exists():
+            return
+        try:
+            win.update_idletasks()
+            pw = max(1, win.winfo_reqwidth())
+            ph = max(1, win.winfo_reqheight())
+            cx = self.winfo_rootx()
+            cy = self.winfo_rooty()
+            ch = self.winfo_height()
+            sw = win.winfo_screenwidth()
+            sh = win.winfo_screenheight()
+
+            # Below the combobox, flush against its bottom edge.
+            x = cx
+            y = cy + ch
+            if y + ph > sh:
+                above_y = cy - ph
+                if above_y >= 0:
+                    y = above_y
+                else:
+                    # Fits on neither side: use whichever has more room,
+                    # pinned to the screen edge on that side.
+                    y = max(4, sh - ph - 4) if (sh - (cy + ch)) < cy else 4
+            if x + pw > sw:
+                x = max(4, sw - pw - 4)
+            win.wm_geometry(f"+{int(x)}+{int(y)}")
+        except Exception as exc:
+            logger.debug(f"Popup positioning failed: {exc}")
+
     def _render_popup_items(self, parent: tk.Frame, colors: dict) -> None:
         """Draw the favourite / recent / available sections.
 
@@ -1007,6 +1002,9 @@ class PinnedCombobox(ttk.Combobox):
         try:
             colors = self._get_theme_colors()
             self._render_popup_items(self._popup_body, colors)
+            # Filtering changes the section heights — re-dock so the
+            # popup stays attached to the combobox after every redraw.
+            self.after_idle(self._position_popup)
         except Exception as exc:
             logger.debug(f"Popup filter failed: {exc}")
 
@@ -1135,8 +1133,13 @@ class PinnedCombobox(ttk.Combobox):
         
         # Bind events
         star_btn.bind("<Button-1>", on_star_click)
-        star_btn.bind("<Enter>", lambda e, b=star_btn, p=is_pinned: 
-                      b.config(fg=COLOR_WHITE if p else "#AAAAAA"))
+        # Hover colours must stay readable on light popup backgrounds:
+        # plain white only where it contrasts, otherwise a readable
+        # stand-in (darker gold for pinned, full text colour unpinned).
+        _pinned_hover_fg = _theme_ensure_contrast(row_bg, COLOR_WHITE, "#b8860b")
+        _unpinned_hover_fg = _theme_ensure_contrast(row_bg, "#AAAAAA", fg_color)
+        star_btn.bind("<Enter>", lambda e, b=star_btn, p=is_pinned:
+                      b.config(fg=_pinned_hover_fg if p else _unpinned_hover_fg))
         star_btn.bind("<Leave>", lambda e, b=star_btn, p=is_pinned, sf=star_fg: 
                       b.config(fg=sf))
         

@@ -8,16 +8,17 @@ from theme import COLOR_DIM_GRAY, COLOR_NEAR_BLACK, COLOR_WHITE  # shared color 
 
 # App version - single source of truth for version string
 # Must match the AppVersion in build_installer.bat and the GitHub release tag.
-APP_VERSION = "1.9.1"
+APP_VERSION = "1.10.0"
 
 # Edition label. Empty for a normal release; About then shows just the
 # version. Set it for seasonal builds ("Halloween Edition").
-APP_EDITION = "Christmas Edition"
+APP_EDITION = ""
 
 # Shown in the About window (tray right-click -> About FrogPaper). Newest
 # first, last three releases: adding a release means editing this one list,
 # not hunting for a stale sentence in the dialog code.
 RELEASE_HISTORY = (
+    ("1.10.0", "Rounded cards and polish across the whole app"),
     ("1.9.1", "How to Build a Prompt guide in Settings > Help"),
     ("1.9.0", "Blush Light Christmas theme, new logo, honest Frog Dial"),
     ("1.8.0", "Painterly styles, smarter Ctrl+N, Halloween defaults gone"),
@@ -919,15 +920,17 @@ class FrogPaperApp(FrogPaperAppThemeMixin, FrogPaperAppGenerationMixin,
                 pass
 
         _t3 = time.perf_counter()
-        # Windows 11 only: rounded outer window corners.
-        try:
-            from ui_effects import round_window_corners
-            round_window_corners(self.root)
-        except Exception:
-            pass
-
         self.apply_theme(load_config().get("app_theme", DEFAULT_APP_THEME))
         logger.info(f"apply_theme: {time.perf_counter()-_t3:.2f}s")
+
+        # Windows 11: rounded outer corners plus a title bar matched to the
+        # theme, on this window and on every dialog opened from now on.
+        # No-op on Windows 10 (DWM has no corner preference there).
+        try:
+            from ui_effects import WindowChromeTracker
+            self._window_chrome = WindowChromeTracker(self.root).start()
+        except Exception:
+            self._window_chrome = None
         
         # Check if first-run tutorial should be shown
         if self._tutorial_mgr.should_show_first_run_tutorial():
@@ -1165,6 +1168,20 @@ class FrogPaperApp(FrogPaperAppThemeMixin, FrogPaperAppGenerationMixin,
         self.sidebar_title_font = tkfont.Font(family="Segoe UI", size=14, weight="bold")
         self.mono_font = tkfont.Font(family="Consolas", size=9)
         self.emoji_font = tkfont.Font(family="Segoe UI Emoji", size=11)
+        # View/tab switcher labels (Gallery / Favs / Styled / Ratio: ...).
+        self.tab_font = tkfont.Font(family="Segoe UI", size=10)
+
+        # Segoe UI Variable (Windows 11) renders headings with better
+        # hinting than the static Segoe UI cuts; fall back silently on
+        # older Windows where the family doesn't exist.
+        try:
+            if "Segoe UI Variable" in tkfont.families():
+                for _f in (self.uiheadingfont, self.titlefont,
+                           self.sidebar_title_font, self.boldfont,
+                           self.bold_font, self.title_font):
+                    _f.configure(family="Segoe UI Variable")
+        except Exception:
+            pass
 
         self.main = ttk.Frame(self.root, padding=0)
         self.main.pack(fill="both", expand=True)
@@ -1188,8 +1205,62 @@ class FrogPaperApp(FrogPaperAppThemeMixin, FrogPaperAppGenerationMixin,
         sidebar_canvas = tk.Canvas(sidebar_outer, highlightthickness=0, width=300)
         sidebar_scroll = ttk.Scrollbar(sidebar_outer, orient="vertical", command=sidebar_canvas.yview)
         sidebar_canvas.configure(yscrollcommand=sidebar_scroll.set)
-        sidebar_canvas.grid(row=0, column=0, sticky="nsew")
-        sidebar_scroll.grid(row=0, column=1, sticky="ns")
+        sidebar_canvas.grid(row=0, column=0, columnspan=2, sticky="nsew")
+        # Overlay scrollbar, hidden until the pointer is over the sidebar —
+        # a permanently gridded scrollbar leaves a grey strip down the
+        # left column even when everything fits. Wheel scrolling still
+        # works without hovering (see _sidebar_wheel below).
+        _SB_PLACE = dict(in_=sidebar_outer, relx=1.0, rely=0.0, relheight=1.0,
+                         anchor="ne")
+        self._sidebar_scroll_place = _SB_PLACE
+        self._sidebar_scroll_job = None
+
+        def _sidebar_scroll_show(_e=None):
+            if self._sidebar_scroll_job is not None:
+                try:
+                    sidebar_outer.after_cancel(self._sidebar_scroll_job)
+                except Exception:
+                    pass
+                self._sidebar_scroll_job = None
+            try:
+                sidebar_scroll.place(**_SB_PLACE)
+            except Exception:
+                pass
+
+        def _sidebar_scroll_maybe_hide():
+            self._sidebar_scroll_job = None
+            try:
+                px, py = sidebar_outer.winfo_pointerxy()
+                inside = (sidebar_outer.winfo_rootx() <= px <
+                          sidebar_outer.winfo_rootx() + sidebar_outer.winfo_width()
+                          and sidebar_outer.winfo_rooty() <= py <
+                          sidebar_outer.winfo_rooty() + sidebar_outer.winfo_height())
+            except Exception:
+                inside = False
+            if not inside:
+                try:
+                    sidebar_scroll.place_forget()
+                except Exception:
+                    pass
+
+        def _sidebar_scroll_schedule_hide(_e=None):
+            if self._sidebar_scroll_job is None:
+                self._sidebar_scroll_job = sidebar_outer.after(
+                    250, _sidebar_scroll_maybe_hide)
+
+        self._sidebar_scroll_show = _sidebar_scroll_show
+        self._sidebar_scroll_schedule_hide = _sidebar_scroll_schedule_hide
+
+        def _bind_sidebar_hover_recursive(widget):
+            """Bind Enter/Leave across the whole sidebar subtree."""
+            try:
+                widget.bind("<Enter>", _sidebar_scroll_show, add="+")
+                widget.bind("<Leave>", _sidebar_scroll_schedule_hide, add="+")
+                for child in widget.winfo_children():
+                    _bind_sidebar_hover_recursive(child)
+            except Exception:
+                pass
+        self._bind_sidebar_hover_recursive = _bind_sidebar_hover_recursive
         self._sidebar_canvas = sidebar_canvas
 
         left = tk.Frame(sidebar_canvas, padx=14, pady=14)
@@ -1708,6 +1779,8 @@ class FrogPaperApp(FrogPaperAppThemeMixin, FrogPaperAppGenerationMixin,
 
         # Bind mousewheel to all sidebar children
         self._bind_sidebar_wheel_recursive(left)
+        # Hover-reveal for the overlay scrollbar (covers canvas + content)
+        self._bind_sidebar_hover_recursive(sidebar_outer)
 
         # ═══════════════════════ CENTER PANEL ═══════════════════════════════
         center = ttk.Frame(self.main, padding=(8, 8), style="Card.TFrame")

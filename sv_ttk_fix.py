@@ -141,6 +141,23 @@ def _alpha(hex_color: str, a: int) -> tuple:
     r, g, b = _hex_rgb(hex_color)
     return (r, g, b, a)
 
+def _draw_progress_bar(draw, w, h, base_hex, horizontal=True):
+    """Glossy progress-bar sprite: rounded body + light/dark bevel edges.
+
+    The 5px sprite tiles stretch to the widget's thickness, so a 1px
+    highlight/shade pair reads as a soft ~2px bevel on the 10px bar.
+    """
+    _draw_rounded_rect(draw, w, h, 2, _alpha(base_hex, 255))
+    hi = _lighten(base_hex, 35)
+    lo = _darken(base_hex, 30)
+    if horizontal:
+        draw.line([(2, 1), (w - 3, 1)], fill=_alpha(hi, 230), width=1)
+        draw.line([(2, h - 2), (w - 3, h - 2)], fill=_alpha(lo, 220), width=1)
+    else:
+        draw.line([(1, 2), (1, h - 3)], fill=_alpha(hi, 230), width=1)
+        draw.line([(w - 2, 2), (w - 2, h - 3)], fill=_alpha(lo, 220), width=1)
+
+
 def _draw_rounded_rect(draw, w, h, radius, fill, outline=None):
     """Draw a rounded rectangle compatible with all Pillow versions.
 
@@ -198,35 +215,36 @@ def fix_sv_ttk_sprites(root: tk.Tk, pal: dict) -> None:
         logger.warning("Pillow not available — sv_ttk sprites unchanged")
         return
 
-    # ── Step 1: Find the correct sv_ttk Tcl namespace ──
-    # sv_ttk stores images in ttk::theme::sv_dark::I(name) or
-    # ttk::theme::sv_light::I(name).  Determine which is active.
-    tcl_ns = None
+    # ── Step 1: Find ALL installed sv_ttk Tcl namespaces ──
+    # sv_ttk stores images in ttk::theme::sv_dark::I(name) and
+    # ttk::theme::sv_light::I(name).  BOTH are usually installed, and the
+    # active theme (sun-valley-dark / sun-valley-light) picks which set
+    # is rendered — patching only sv_dark left light themes showing the
+    # baked near-white sprites (white hover text on a white button).
+    namespaces = []
     for ns_candidate in ("sv_dark", "sv_light"):
         try:
-            exists = root.tk.call("info", "commands",
-                                  f"ttk::theme::{ns_candidate}::load_images")
-            # If the namespace variable I exists, we found it
+            # If the namespace variable I exists, the theme is installed
             root.tk.call("set", f"ttk::theme::{ns_candidate}::I(card)")
-            tcl_ns = f"ttk::theme::{ns_candidate}"
-            break
+            namespaces.append(f"ttk::theme::{ns_candidate}")
         except Exception:
             continue
 
-    if tcl_ns is None:
+    if not namespaces:
         logger.warning("Cannot find sv_ttk theme namespace — skipping sprite fix")
         return
 
-    logger.info("Found sv_ttk namespace: %s", tcl_ns)
+    logger.info("Found sv_ttk namespaces: %s", namespaces)
 
-    # ── Step 2: Build sprite → Tcl image name mapping using sv_ttk's I() array ──
+    # ── Step 2: Build sprite → Tcl image names mapping (per namespace) ──
     sprite_to_tcl = {}
-    for sname, sx, sy, sw, sh in SPRITE_DEFS:
-        try:
-            tcl_img_name = root.tk.call("set", f"{tcl_ns}::I({sname})")
-            sprite_to_tcl[sname] = tcl_img_name
-        except Exception:
-            continue
+    for tcl_ns in namespaces:
+        for sname, sx, sy, sw, sh in SPRITE_DEFS:
+            try:
+                tcl_img_name = root.tk.call("set", f"{tcl_ns}::I({sname})")
+                sprite_to_tcl.setdefault(sname, []).append(tcl_img_name)
+            except Exception:
+                continue
 
     if len(sprite_to_tcl) < 10:
         logger.info("Only matched %d sprites via namespace lookup — skipping",
@@ -246,17 +264,28 @@ def fix_sv_ttk_sprites(root: tk.Tk, pal: dict) -> None:
     text_fg = pal.get("text", "#ffffff")
     muted   = pal.get("muted", "#888888")
 
+    # Button faces are sprites — the ttk style's background map does NOT
+    # repaint them, so they must be painted with the SAME colours the
+    # style map uses for each state.  Previously the hover sprite stayed
+    # a light panel2 tint while the style switched text to white, which
+    # made button labels invisible on light themes.
+    btn_hover = (pal.get("hover_transition", "") or
+                 pal.get("button_hover") or _lighten(panel2, 15))
+    btn_pressed = pal.get("tabsel") or _darken(panel2, 15)
+
     # ── Step 4: Generate themed replacements and copy into Tcl images ──
     replaced = 0
     for sprite_name, sw, sh in [(s[0], s[3], s[4]) for s in SPRITE_DEFS]:
         if sprite_name not in sprite_to_tcl:
             continue
-        tcl_name = sprite_to_tcl[sprite_name]
+        tcl_names = sprite_to_tcl[sprite_name]
 
         try:
             # Determine fill colour based on sprite name
             fill = _pick_color(sprite_name, bg, panel2, panel, accent,
-                               entrybg, border, text_fg, muted)
+                               entrybg, border, text_fg, muted,
+                               button_hover=btn_hover,
+                               button_pressed=btn_pressed)
 
             img = Image.new("RGBA", (sw, sh), (0, 0, 0, 0))
             draw = ImageDraw.Draw(img)
@@ -268,15 +297,25 @@ def fix_sv_ttk_sprites(root: tk.Tk, pal: dict) -> None:
                     _alpha(fill, 255))
 
             elif any(k in sn for k in ("textbox", "entry")):
+                # Full-alpha outline: the old alpha-200 line read as
+                # broken/dashed at display scaling.
                 _draw_rounded_rect(draw, sw, sh, 5,
+                    _alpha(fill, 255),
+                    outline=_alpha(border, 255))
+
+            elif any(k in sn for k in ("button-accent",)):
+                _draw_rounded_rect(draw, sw, sh, 7,
                     _alpha(fill, 255),
                     outline=_alpha(border, 200))
 
-            elif any(k in sn for k in ("button-accent",)):
-                _draw_rounded_rect(draw, sw, sh, 5,
-                    _alpha(fill, 255))
+            elif "button-" in sn:
+                # Radius 7 + a subtle border_color rim so the rounding
+                # stays visible on themes where panel2 ≈ bg.
+                _draw_rounded_rect(draw, sw, sh, 7,
+                    _alpha(fill, 255),
+                    outline=_alpha(border, 200))
 
-            elif any(k in sn for k in ("button-", "heading-")):
+            elif "heading-" in sn:
                 _draw_rounded_rect(draw, sw, sh, 5,
                     _alpha(fill, 255))
 
@@ -346,13 +385,13 @@ def fix_sv_ttk_sprites(root: tk.Tk, pal: dict) -> None:
                     outline=_alpha(border, 100))
 
             elif any(k in sn for k in ("progressbar-bar",)):
-                _draw_rounded_rect(draw, sw, sh, 2,
-                    _alpha(fill, 255))
+                _draw_progress_bar(draw, sw, sh, fill,
+                                   horizontal=("vert" not in sn))
 
             elif any(k in sn for k in ("progressbar-trough",)):
                 _draw_rounded_rect(draw, sw, sh, 2,
                     _alpha(fill, 255),
-                    outline=_alpha(border, 100))
+                    outline=_alpha(border, 140))
 
             elif any(k in sn for k in ("scrollbar-thumb",)):
                 _draw_rounded_rect(draw, sw, sh, 3,
@@ -413,17 +452,19 @@ def fix_sv_ttk_sprites(root: tk.Tk, pal: dict) -> None:
             buf.seek(0)
             temp = tk.PhotoImage(data=buf.read(), master=root)
 
-            # Copy themed data into sv_ttk's image
-            root.tk.call(tcl_name, "copy", str(temp))
-
-            replaced += 1
+            # Copy themed data into every installed sv_ttk variant
+            # (sv_dark + sv_light) so whichever theme is active shows
+            # the same themed colours.
+            for tcl_name in tcl_names:
+                root.tk.call(tcl_name, "copy", str(temp))
+                replaced += 1
 
         except Exception as exc:
-            logger.warning("  Skip %s (%s): %s", sprite_name, tcl_name, exc,
-                           exc_info=True)
+            logger.warning("  Skip %s (%s): %s", sprite_name,
+                           ",".join(tcl_names), exc, exc_info=True)
 
-    logger.info("Replaced %d/%d sv_ttk sprites with themed colours",
-                replaced, len(sprite_to_tcl))
+    logger.info("Replaced %d sv_ttk sprite images with themed colours",
+                replaced)
 
     # ── Step 5: Re-register check/radio indicator elements ──
     # The ttk image element system does not always detect pixel-level
@@ -435,7 +476,8 @@ def fix_sv_ttk_sprites(root: tk.Tk, pal: dict) -> None:
                                 panel, accent, entrybg, border, text_fg, muted)
 
 
-def _pick_color(name, bg, panel2, panel, accent, entrybg, border, text_fg, muted):
+def _pick_color(name, bg, panel2, panel, accent, entrybg, border, text_fg,
+                muted, button_hover=None, button_pressed=None):
     """Pick the appropriate fill colour for a sprite based on its name + state."""
     n = name.lower()
 
@@ -448,7 +490,17 @@ def _pick_color(name, bg, panel2, panel, accent, entrybg, border, text_fg, muted
         return accent
 
     # ── Regular buttons ──
-    if "button" in n or "heading" in n:
+    # State colours mirror the TButton style map in apply_theme
+    # (background=[active/hover]=button_hover, pressed=tabsel) so the
+    # sprite face always matches the state the text colour was chosen for.
+    if "button" in n:
+        if "dis" in n:    return _darken(panel2, 30)
+        if "pressed" in n: return button_pressed or _darken(panel2, 15)
+        if "hover" in n:   return button_hover or _lighten(panel2, 15)
+        if "focus" in n:   return _lighten(button_hover or panel2, 10)
+        return panel2
+
+    if "heading" in n:
         if "dis" in n:    return _darken(panel2, 30)
         if "pressed" in n: return _darken(panel2, 15)
         if "hover" in n:   return _lighten(panel2, 15)

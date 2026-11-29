@@ -395,27 +395,175 @@ def create_gradient_button_image(width: int, height: int,
 
 # ─── Animated Theme Transition ─────────────────────────────────────────────
 
-def round_window_corners(window) -> bool:
-    """Ask Windows 11 to round this window's corners.
+# ─── Windows window chrome (rounded corners + title-bar colour) ────────────
 
-    Returns True when the request was accepted.  Windows 10 and the DWM
-    fallback simply leave the window square - never raises.
+# DWMWA_WINDOW_CORNER_PREFERENCE exists on Windows 11 (build 22000+) only.
+# The immersive-dark-mode attribute number changed between Windows 10 builds,
+# so both spellings are attempted and the first that sticks wins.
+_DWMWA_USE_IMMERSIVE_DARK_MODE = 20
+_DWMWA_USE_IMMERSIVE_DARK_MODE_OLD = 19
+_DWMWA_WINDOW_CORNER_PREFERENCE = 33
+_DWMWCP_ROUND = 2
+
+# Set from apply_theme() so windows opened later inherit the same title-bar
+# colour as the main window.  Dark forest is the default theme.
+_window_dark = True
+
+
+def set_window_dark_mode(dark: bool) -> None:
+    """Remember whether the active FrogPaper theme is dark."""
+    global _window_dark
+    _window_dark = bool(dark)
+
+
+def window_dark_mode() -> bool:
+    """True when the active theme uses a dark background."""
+    return _window_dark
+
+
+def is_dark_palette(palette: dict) -> bool:
+    """True when a theme palette's main background reads as dark."""
+    try:
+        h = str(palette.get("bg", "#000000")).lstrip("#")
+        r, g, b = int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16)
+        return (0.299 * r + 0.587 * g + 0.114 * b) / 255 < 0.5
+    except Exception:
+        return True
+
+
+def _frame_hwnd(window):
+    """DWM handle for ``window`` - Tk's own HWND is a child of the frame."""
+    import ctypes
+    from ctypes import wintypes
+
+    hwnd = wintypes.HWND(window.winfo_id())
+    parent = ctypes.windll.user32.GetParent(hwnd)
+    return wintypes.HWND(parent) if parent else hwnd
+
+
+def round_window_corners(window, dark: bool | None = None) -> bool:
+    """Ask Windows to round this window's corners and colour its title bar.
+
+    ``dark`` switches the caption to dark mode; None follows the active
+    FrogPaper theme (see set_window_dark_mode).  Returns True when the
+    corner request was accepted - Windows 10 and the DWM fallback simply
+    leave the window square, and this never raises.
     """
+    if dark is None:
+        dark = _window_dark
     try:
         import ctypes
-        from ctypes import wintypes
 
-        hwnd = wintypes.HWND(window.winfo_id())
-        parent = ctypes.windll.user32.GetParent(hwnd)
-        if parent:
-            hwnd = wintypes.HWND(parent)
-        pref = ctypes.c_int(2)  # DWMWCP_ROUND
-        # 33 = DWMWA_WINDOW_CORNER_PREFERENCE (Windows 11 22000+)
+        hwnd = _frame_hwnd(window)
+
+        flag = ctypes.c_int(1 if dark else 0)
+        for attr in (_DWMWA_USE_IMMERSIVE_DARK_MODE,
+                     _DWMWA_USE_IMMERSIVE_DARK_MODE_OLD):
+            if ctypes.windll.dwmapi.DwmSetWindowAttribute(
+                    hwnd, attr, ctypes.byref(flag), ctypes.sizeof(flag)) == 0:
+                break
+
+        pref = ctypes.c_int(_DWMWCP_ROUND)
         res = ctypes.windll.dwmapi.DwmSetWindowAttribute(
-            hwnd, 33, ctypes.byref(pref), ctypes.sizeof(pref))
+            hwnd, _DWMWA_WINDOW_CORNER_PREFERENCE,
+            ctypes.byref(pref), ctypes.sizeof(pref))
         return res == 0
     except Exception:
         return False
+
+
+class WindowChromeTracker:
+    """Keep every FrogPaper window rounded and title-bar matched.
+
+    Tk has no "a window was created" hook, so this polls the root's direct
+    children - settings, About, the session and prompt dialogs, the
+    tutorial are all created as ``tk.Toplevel(root)``, and the poll is a
+    few Tcl calls twice a second.  Windows that opt out of the native
+    frame (tooltips, the pinned dropdown) are skipped: DWM rounding has
+    nothing to round there.
+    """
+
+    INTERVAL_MS = 500
+
+    def __init__(self, root, interval_ms: int = INTERVAL_MS):
+        self._root = root
+        self._interval = max(100, int(interval_ms))
+        self._applied: dict[str, bool] = {}
+        self._after_id = None
+
+    def start(self):
+        """Apply immediately, then keep watching for new windows."""
+        if self._after_id is None:
+            self._tick()
+        return self
+
+    def stop(self) -> None:
+        if self._after_id is not None:
+            try:
+                self._root.after_cancel(self._after_id)
+            except Exception:
+                pass
+            self._after_id = None
+
+    def refresh(self) -> None:
+        """Re-apply to every open window now (used after a theme switch)."""
+        self._applied.clear()
+        self._apply_all()
+
+    def _tick(self) -> None:
+        self._after_id = None
+        self._apply_all()
+        try:
+            self._after_id = self._root.after(self._interval, self._tick)
+        except Exception:
+            self._after_id = None
+
+    @staticmethod
+    def _is_viewable(window) -> bool:
+        """True once Tk has mapped the window and DWM has a frame to style."""
+        try:
+            return bool(window.winfo_viewable())
+        except Exception:
+            return False
+
+    def _apply_all(self) -> None:
+        try:
+            children = self._root.winfo_children()
+        except Exception:
+            return
+
+        dark = _window_dark
+        live = set()
+
+        # The main window is not a Toplevel child, so it is applied here.
+        # DWM refusing (Windows 10) is remembered too, so the caption is
+        # not repainted on every tick.
+        if self._applied.get("root") != dark and self._is_viewable(self._root):
+            round_window_corners(self._root, dark=dark)
+            self._applied["root"] = dark
+
+        for win in children:
+            if not isinstance(win, tk.Toplevel):
+                continue
+            path = str(win)
+            live.add(path)
+            if self._applied.get(path) == dark:
+                continue
+            # A window that is still withdrawn has no DWM frame yet: the
+            # attribute would be dropped silently, so leave it uncached and
+            # pick it up on a later tick once it is on screen.
+            if not self._is_viewable(win):
+                continue
+            try:
+                if win.overrideredirect():
+                    continue
+            except Exception:
+                continue
+            round_window_corners(win, dark=dark)
+            self._applied[path] = dark
+
+        for stale in set(self._applied) - live - {"root"}:
+            self._applied.pop(stale, None)
 
 
 class ThemeTransition:

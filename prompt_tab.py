@@ -768,6 +768,20 @@ class PromptTab:
         from utils import center_window
         center_window(app.root, win)
 
+        # Round the window corners on Windows 11+
+        # (DWMWA_WINDOW_CORNER_PREFERENCE = DWMWCP_ROUND)
+        try:
+            import ctypes
+            hwnd = ctypes.windll.user32.GetParent(win.winfo_id())
+            DWMWA_WINDOW_CORNER_PREFERENCE = 33
+            DWMWCP_ROUND = 2
+            ctypes.windll.dwmapi.DwmSetWindowAttribute(
+                hwnd, DWMWA_WINDOW_CORNER_PREFERENCE,
+                ctypes.byref(ctypes.c_int(DWMWCP_ROUND)),
+                ctypes.sizeof(ctypes.c_int))
+        except Exception:
+            pass
+
         # Build settings content directly inside this window
         container = ttk.Frame(win)
         container.pack(fill="both", expand=True)

@@ -724,23 +724,50 @@ def _download_failed(app, release_info: dict, error: str) -> None:
 
 
 def start_update_install(app, release_info: dict) -> None:
-    """Open the release page so the user can download the installer manually.
+    """Download the installer from GitHub, then offer to install on exit.
 
-    In-app download/install is deliberately disabled (v1.7.7): the old helper
-    batch could stall behind a running app, so the install never appeared to
-    happen.  Updates open the release page and the user runs the setup file.
+    Only the packaged EXE can update itself — a source run just opens the
+    release page. The download streams through UpdateProgressWindow with a
+    Cancel button; on success the user confirms, FrogPaper exits, and a
+    detached helper launches the installer once this process is gone (so the
+    setup can overwrite the running EXE without a "file in use" prompt).
     """
     url = release_info.get("download_url", "")
     tag = release_info.get("tag_name", "latest")
-    # In-app download + install is deliberately disabled.  The old hand-off
-    # (a helper batch waiting for FrogPaper's PID, then starting the setup)
-    # could stall behind a running app, so the install never appeared to
-    # happen: users saw a console window and nothing else.  Updates now open
-    # the release page and the user runs the setup themselves.
     page = release_info.get("html_url") or url or DOWNLOADS_URL
-    logger.info("Auto-install disabled - opening the release page: %s", page)
-    open_in_browser(page)
-    return
+
+    if not getattr(sys, "frozen", False) or not is_installer_url(url):
+        logger.info("Auto-install unavailable - opening the release page: %s", page)
+        open_in_browser(page)
+        return
+
+    try:
+        expected = int(release_info.get("download_size") or 0)
+    except (TypeError, ValueError):
+        expected = 0
+
+    progress = UpdateProgressWindow(app, tag, expected_size=expected)
+
+    def _worker():
+        try:
+            installer = download_installer(
+                url,
+                default_download_dir(),
+                progress_cb=progress.update,
+                cancel_event=progress.cancel_event,
+            )
+        except DownloadCancelled:
+            progress.close()
+            return
+        except Exception as exc:
+            progress.close()
+            logger.warning("Update download failed: %s", exc)
+            schedule_ui_update(_download_failed, app, release_info, str(exc))
+            return
+        progress.close()
+        schedule_ui_update(_confirm_install, app, installer, tag)
+
+    run_background(_worker, name="UpdateDownload")
 
 
 def show_update_notification(app, release_info: dict):
@@ -761,8 +788,8 @@ def show_update_notification(app, release_info: dict):
         msg = (
             f"A new version of FrogPaper is available!\n\n"
             f"{name}\n\n"
-            "Click 'Install Update' to open the download page in your browser, "
-            "then run the setup file. Your settings are kept."
+            "Click 'Install Update' to download it and walk you through the "
+            "install. Your settings, wallpapers and API keys are kept."
         )
 
         # Use the dialog's underlying _show() so we can supply three buttons.

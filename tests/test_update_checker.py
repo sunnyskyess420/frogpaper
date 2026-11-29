@@ -401,20 +401,41 @@ class TestStartUpdateInstall(unittest.TestCase):
         mock_open.assert_called_once_with(release["html_url"])
         mock_dl.assert_not_called()
 
-    def test_frozen_run_opens_release_page_without_downloading(self):
+    def test_frozen_run_downloads_then_confirms_install(self):
+        """Packaged EXE + direct .exe asset -> stream download, then offer install."""
         app = _AppStub()
         release = _release_info()
-        with patch.object(uc.sys, "frozen", True, create=True), \
-                patch.object(uc, "open_in_browser") as mock_open, \
-                patch.object(uc, "download_installer") as mock_dl, \
-                patch.object(uc, "run_background") as mock_bg:
-            uc.start_update_install(app, release)
-        mock_open.assert_called_once_with(release["html_url"])
-        mock_dl.assert_not_called()
-        mock_bg.assert_not_called()
-    
 
-    def test_download_failed_warns_and_opens_browser(self):
+        class _Progress:
+            def __init__(self, *a, **k):
+                self.cancel_event = threading.Event()
+            def update(self, *a):
+                pass
+            def close(self):
+                pass
+
+        fake_path = Path(tempfile.gettempdir()) / "fake-setup.exe"
+
+        def fake_bg(target, *a, **k):
+            target()  # run the download worker synchronously
+
+        with patch.object(uc.sys, "frozen", True, create=True), \
+                patch.object(uc, "UpdateProgressWindow", _Progress), \
+                patch.object(uc, "download_installer", return_value=fake_path) as mock_dl, \
+                patch.object(uc, "open_in_browser") as mock_open, \
+                patch.object(uc, "run_background", side_effect=fake_bg), \
+                patch.object(uc, "schedule_ui_update", side_effect=lambda cb, *a: cb(*a)), \
+                patch.object(uc, "_confirm_install") as mock_confirm:
+            uc.start_update_install(app, release)
+
+        mock_dl.assert_called_once()
+        mock_open.assert_not_called()
+        mock_confirm.assert_called_once()
+        _app_arg, path_arg, tag_arg = mock_confirm.call_args[0]
+        self.assertEqual(path_arg, fake_path)
+        self.assertEqual(tag_arg, "v2.0.0")
+
+    def test_download_failure_warns_and_opens_browser(self):
         app = _AppStub()
         release = _release_info()
         with patch.object(uc, "open_in_browser") as mock_open:

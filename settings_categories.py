@@ -8,6 +8,7 @@ unchanged: each builder registers its frame in
 ``self._category_frames`` and wires widgets onto ``self.app``.
 """
 
+import logging
 import tkinter as tk
 from tkinter import ttk
 
@@ -27,6 +28,8 @@ from settings_components import (
 from settings_ux_data import CLOUD_PROVIDER_UX
 
 from theme import COLOR_ACCENT, COLOR_GRAY_700  # shared color constants (migrated inline hex)
+
+logger = logging.getLogger(__name__)
 
 # Pinned Dropdown Options feature (since v1.4.1 - Favorite Items)
 try:
@@ -464,6 +467,219 @@ class SettingsCategoriesMixin:
             command=self._mark_dirty
         )
         skip_check.pack(fill="x", pady=12, anchor="w")
+
+        # Tag rotation filter (tick the categories that may appear on screen)
+        self._build_rotation_tags_card(frame, pal)
+
+    # ================================================================
+    # TAGS IN ROTATION
+    # ================================================================
+
+    def _build_rotation_tags_card(self, parent, pal):
+        """Checkbox list of gallery tags that may appear in the slideshow."""
+        app = self.app
+        card = SettingCard(
+            parent,
+            "Tags in Rotation",
+            "Tick the tags you want to see. Untick everything to rotate "
+            "every wallpaper, exactly as before.",
+            pal,
+            pal.get("accent", COLOR_ACCENT),
+        )
+        body = card.get_content()
+        app._rotation_tags_palette = pal
+        app._rotation_tags_card = card
+
+        tags, counts = [], {}
+        try:
+            from gallery_manager import get_all_tags, get_tag_counts
+            tags = get_all_tags()
+            counts = get_tag_counts()
+        except Exception as exc:
+            logger.warning("Rotation tag list unavailable: %s", exc)
+
+        # Vars survive a rebuild (theme switch / second settings window) so an
+        # unsaved tick is never lost. config.json only seeds the first build.
+        vars_map = getattr(app, "rotation_tag_vars", None)
+        if vars_map is None:
+            try:
+                saved = {str(t) for t in (load_config().get("slideshow_tags") or [])}
+            except Exception:
+                saved = set()
+            vars_map = {tag: tk.BooleanVar(value=tag in saved) for tag in tags}
+            app.rotation_tag_vars = vars_map
+        else:
+            for tag in tags:
+                if tag not in vars_map:
+                    vars_map[tag] = tk.BooleanVar(value=False)
+        app._rotation_tag_counts = {t: int(counts.get(t, 0)) for t in tags}
+
+        grid = tk.Frame(body, bg=pal["card_bg"])
+        grid.pack(fill="x", pady=(4, 8))
+        app.rotation_tags_grid = grid
+
+        tk.Label(
+            body,
+            text="Tags apply to the Generated, Manual and All Images sources. "
+                 "Favorites and Styled rotate their own files unfiltered.",
+            font=("Segoe UI", 9), fg=pal["muted"], bg=pal["card_bg"],
+            anchor="w", justify="left", wraplength=560,
+        ).pack(fill="x", pady=(0, 6))
+
+        summary = tk.Label(body, text="", font=("Segoe UI", 9), fg=pal["muted"],
+                           bg=pal["card_bg"], anchor="w", justify="left",
+                           wraplength=560)
+        summary.pack(fill="x", pady=(0, 8))
+        app.rotation_tags_summary = summary
+
+        actions = tk.Frame(body, bg=pal["card_bg"])
+        actions.pack(fill="x", pady=(0, 2))
+        ttk.Button(actions, text="Select all",
+                   command=lambda: self._set_all_rotation_tags(True)).pack(side="left")
+        ttk.Button(actions, text="Select none",
+                   command=lambda: self._set_all_rotation_tags(False)).pack(side="left", padx=(8, 0))
+        ttk.Button(actions, text="Refresh list",
+                   command=self._refresh_rotation_tags).pack(side="left", padx=(8, 0))
+
+        self._render_rotation_tag_boxes(pal)
+        self._sync_rotation_tags()
+
+    def _render_rotation_tag_boxes(self, pal):
+        """(Re)paint one checkbox per tag, three per row."""
+        app = self.app
+        grid = getattr(app, "rotation_tags_grid", None)
+        if grid is None:
+            return
+        try:
+            if not grid.winfo_exists():
+                return
+            for child in grid.winfo_children():
+                child.destroy()
+        except tk.TclError:
+            return
+
+        vars_map = getattr(app, "rotation_tag_vars", None) or {}
+        counts = getattr(app, "_rotation_tag_counts", None) or {}
+        card_bg = pal.get("card_bg", "#1b1b1b")
+        text_fg = pal.get("text", "#eeeeee")
+        muted_fg = pal.get("muted", "#999999")
+        columns = 3
+        for col in range(columns):
+            grid.columnconfigure(col, weight=1)
+
+        if not vars_map:
+            tk.Label(
+                grid,
+                text="No tags yet. Open the Gallery and use Tag Image "
+                     "(or Auto-Tag All) to create categories.",
+                font=("Segoe UI", 10), fg=muted_fg, bg=card_bg,
+                anchor="w", justify="left", wraplength=520,
+            ).grid(row=0, column=0, columnspan=columns, sticky="w", pady=4)
+            return
+
+        for index, tag in enumerate(sorted(vars_map)):
+            count = counts.get(tag, 0)
+            box = tk.Checkbutton(
+                grid,
+                text=f"{tag}  ({count})" if count else tag,
+                variable=vars_map[tag],
+                font=("Segoe UI", 10),
+                fg=text_fg,
+                bg=card_bg,
+                selectcolor=pal.get("entrybg", card_bg),
+                activebackground=card_bg,
+                activeforeground=text_fg,
+                anchor="w",
+                command=lambda: self._on_rotation_tag_toggle(),
+            )
+            box.grid(row=index // columns, column=index % columns,
+                     sticky="w", padx=4, pady=2)
+
+    def _on_rotation_tag_toggle(self):
+        """Apply a freshly ticked / unticked tag to the live rotation."""
+        self._sync_rotation_tags()
+        self._mark_dirty()
+
+    def _set_all_rotation_tags(self, value):
+        """Tick or untick every tag in one go."""
+        for var in (getattr(self.app, "rotation_tag_vars", None) or {}).values():
+            try:
+                var.set(bool(value))
+            except Exception:
+                pass
+        self._on_rotation_tag_toggle()
+
+    def _refresh_rotation_tags(self):
+        """Re-read tags from the gallery (e.g. after Auto-Tag All)."""
+        app = self.app
+        try:
+            from gallery_manager import get_all_tags, get_tag_counts
+            tags = get_all_tags()
+            counts = get_tag_counts()
+        except Exception as exc:
+            logger.warning("Rotation tag refresh failed: %s", exc)
+            return
+
+        vars_map = getattr(app, "rotation_tag_vars", None)
+        if vars_map is None:
+            vars_map = {}
+        for tag in tags:
+            if tag not in vars_map:
+                vars_map[tag] = tk.BooleanVar(value=False)
+        # Drop boxes for tags that no longer exist, unless they are ticked:
+        # a ticked-but-deleted tag stays visible so a dead filter is obvious.
+        existing = set(tags)
+        for tag in list(vars_map):
+            if tag in existing:
+                continue
+            try:
+                ticked = bool(vars_map[tag].get())
+            except Exception:
+                ticked = False
+            if not ticked:
+                vars_map.pop(tag, None)
+        app.rotation_tag_vars = vars_map
+        app._rotation_tag_counts = {t: int(counts.get(t, 0)) for t in tags}
+
+        pal = getattr(app, "_rotation_tags_palette", None) or {}
+        self._render_rotation_tag_boxes(pal)
+        self._sync_rotation_tags()
+        try:
+            app.status_var.set("Tag list refreshed.")
+        except Exception:
+            pass
+
+    def _sync_rotation_tags(self):
+        """Push the ticked tags to the slideshow manager and update the summary."""
+        app = self.app
+        picked = self.get_rotation_tags()
+        try:
+            app.slideshow.set_rotation_tags(picked)
+        except Exception as exc:
+            logger.warning("Could not apply rotation tags: %s", exc)
+        self._update_rotation_tags_summary()
+
+    def _update_rotation_tags_summary(self):
+        """One line describing exactly what the ticked boxes do right now."""
+        label = getattr(self.app, "rotation_tags_summary", None)
+        if label is None:
+            return
+        total = len(getattr(self.app, "rotation_tag_vars", None) or {})
+        picked = self.get_rotation_tags()
+        if not total:
+            text = ""
+        elif not picked:
+            text = "Nothing ticked: the slideshow rotates every wallpaper."
+        elif len(picked) == total:
+            text = (f"All {total} tags ticked: only tagged wallpapers rotate; "
+                    "untagged ones are skipped.")
+        else:
+            text = (f"{len(picked)} of {total} tags ticked: only wallpapers "
+                    "with those tags rotate; untagged ones are skipped.")
+        try:
+            label.config(text=text)
+        except tk.TclError:
+            pass
 
     def _build_cloud_category(self, parent, pal):
         """Build Cloud & Backup settings category."""

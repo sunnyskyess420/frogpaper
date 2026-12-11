@@ -29,6 +29,7 @@
   "minimize_to_tray": true,
   "slideshow_order": "random",
   "slideshow_skip_duplicates": true,
+  "slideshow_tags": [],
   "remember_settings": true,
   "auto_generate_on_startup": false,
   "startup_subject": "",

@@ -58,6 +58,14 @@ class SettingsSlideshowMixin:
         app.slideshow_source_var.set(app.SLIDESHOW_SOURCE_LABELS.get(source_value, 'All Images'))
         app.slideshow_order_var.set(config.get('slideshow_order', 'random'))
         app.slideshow_skip_duplicates_var.set(bool(config.get('slideshow_skip_duplicates', True)))
+
+        # Tag rotation filter: which tagged categories may appear in the show.
+        # Empty/missing means "every wallpaper" (the pre-filter behaviour).
+        saved_tags = config.get('slideshow_tags') or []
+        if not isinstance(saved_tags, (list, tuple)):
+            saved_tags = []
+        app.saved_rotation_tags = [str(t).strip() for t in saved_tags if str(t).strip()]
+
         app.slideshow.load_gallery(app.gallery_images or [])
         self.sync_slideshow_state()
         self.on_slideshow_toggle(initial=True)
@@ -77,6 +85,26 @@ class SettingsSlideshowMixin:
         app.slideshow.slideshow_source_var = app.slideshow_source_var
         app.slideshow.slideshow_order_var = app.slideshow_order_var
         app.slideshow.slideshow_skip_duplicates_var = app.slideshow_skip_duplicates_var
+        app.slideshow.set_rotation_tags(self.get_rotation_tags())
+
+    def get_rotation_tags(self):
+        """Tags currently ticked in Settings > Slideshow > Tags in Rotation.
+
+        Falls back to the saved config value when the settings UI has not
+        been built yet (e.g. a headless test or very early startup).
+        """
+        app = self.app
+        vars_map = getattr(app, 'rotation_tag_vars', None)
+        if vars_map:
+            picked = []
+            for tag, var in vars_map.items():
+                try:
+                    if bool(var.get()):
+                        picked.append(tag)
+                except Exception:
+                    continue
+            return sorted(picked)
+        return sorted(getattr(app, 'saved_rotation_tags', None) or [])
 
     def on_slideshow_toggle(self, initial=False):
         """Start or stop slideshow based on enabled state."""
@@ -136,6 +164,8 @@ class SettingsSlideshowMixin:
         )
         lines = [f'Eligible images: {len(candidates)}']
         lines.append(f'Source: {app.slideshow_source_var.get()}')
+        if app.slideshow.rotation_tags:
+            lines.append('Tags: ' + ', '.join(app.slideshow.rotation_tags))
         for i, p in enumerate(candidates[:30]):
             lines.append(f'{i+1}. {p.name}')
         if len(candidates) > 30:

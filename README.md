@@ -10,14 +10,14 @@ Pip is the official mascot of FROGPAPER. While he might look like he’s about t
 
 **FrogPaper** is a two-app wallpaper studio.
 
-- **FrogPaper Desktop — v1.10.1** (Windows 10/11). Built with Python and Tkinter. Connects to 6 AI image generation providers (Pollinations.ai, Cloudflare Workers AI, Hugging Face, Prodia, Replicate, Fal.ai) and gives you a complete creative workflow — structured prompt building with negative prompt presets, a visual gallery with tagging and style filters, slideshow automation, text overlays, and native Windows wallpaper integration.
+- **FrogPaper Desktop — v1.11.0** (Windows 10/11). Built with Python and Tkinter. Connects to 6 AI image generation providers (Pollinations.ai, Cloudflare Workers AI, Hugging Face, Prodia, Replicate, Fal.ai) and gives you a complete creative workflow — structured prompt building with negative prompt presets, a visual gallery with tagging and style filters, slideshow automation, text overlays, and native Windows wallpaper integration.
 - **FrogPaper Mobile — v1.12.0** (Android 7.0+). Built with Expo / React Native. Generates phone wallpapers from a prompt or the Build screen, keeps them on the phone, and rotates them as your wallpaper.
 
 No browser. No account. Just the apps and your imagination.
 
 | App | Current version | Platform | Stack |
 |---|---|---|---|
-| **FrogPaper Desktop** | 1.10.1 | Windows 10 / 11 | Python 3.11+, Tkinter |
+| **FrogPaper Desktop** | 1.11.0 | Windows 10 / 11 | Python 3.11+, Tkinter |
 | **FrogPaper Mobile** | 1.12.0 | Android 7.0+ | Expo / React Native |
 
 ---
@@ -185,7 +185,7 @@ Opened via the Settings button, **Ctrl+S**, or tray menu. Opens in a resizable w
 | **Generation** | AI provider (Pollinations/Cloudflare/HuggingFace), API tokens, Cloudflare Account ID, model selection + custom model |
 | **Appearance** | Wallpaper output format (PNG/JPEG/WebP), JPEG quality |
 | **Startup** | Run on Windows startup, auto-generate on launch + startup subject, system tray behavior |
-| **Slideshow** | Slideshow enable + interval slider (1–60 min), fullscreen auto-pause, source & order, skip duplicates |
+| **Slideshow** | Slideshow enable + interval slider (1–60 min), fullscreen auto-pause, source & order, skip duplicates, **Tags in Rotation** (tick the tagged categories that may appear) |
 | **Cloud & Backup** | Google Drive / OneDrive / Dropbox connection cards — each with credential fields and a built-in "How to get your credentials" guide that is **expanded by default** with **clickable website links** (opens in your browser); auto-backup schedule; **Restore from Cloud / Restore from Folder** with a dry-run preview, conflict policies and tag import |
 | **Advanced** | Generation behavior (Smart Negatives, Keep subject exact), keyword expansion mappings, **Favorite Dropdown Items** manager, morning auto-wallpaper scheduler |
 | **Help** | Built-in tutorials (Quick Start, Feature Tour, Interactive Practice, How to Build a Prompt, Model Setup) and help resources |
@@ -469,6 +469,21 @@ Earlier Android releases: see the [frogpaper-mobile releases](https://github.com
 ---
 
 ## Desktop Changelog
+
+### v1.11.0 - Tag-Filtered Wallpaper Rotation
+
+**Slideshow**
+- Settings -> Slideshow gains a **Tags in Rotation** card: every gallery tag gets a checkbox with its wallpaper count, plus **Select all** / **Select none** / **Refresh list** and a live summary line.
+- Tick one or more tags and only wallpapers carrying at least one ticked tag may rotate; untagged wallpapers are skipped while any tag is ticked. Nothing ticked = every wallpaper rotates, exactly as before.
+- Ticks take effect on the next rotation — no restart needed — and are saved with the normal **Save** button (`slideshow_tags` in `config.json`). Fresh installs get the old behaviour automatically.
+- The source-preview dialog now lists the ticked tags, and the status line shows `· N tags` while a filter is active.
+- Favorites and Styled sources stay unfiltered on purpose: they rotate copies that do not carry the original's tags, so filtering them would silently empty the rotation.
+- Tag membership is cached for 60 seconds so the once-per-second status refresh never hits the tag store; toggling a checkbox or **Refresh list** updates immediately, and a newly tagged wallpaper joins the rotation within a minute.
+
+**Under the hood**
+- `gallery_manager.get_tag_counts()` — one grouped query (JSON fallback) powers the per-tag counts in the card.
+- `SlideshowManager.set_rotation_tags()` / `_allowed_paths()` — normalized path index with TTL, invalidated on every selection change.
+- 24 new tests in `tests/test_rotation_tags.py` cover selection, filtering, cache invalidation, status text, persistence and the config template.
 
 ### v1.10.1 - One-Click In-App Updates
 
@@ -867,7 +882,7 @@ Earlier Android releases: see the [frogpaper-mobile releases](https://github.com
 
 ## System Requirements
 
-### Desktop (v1.10.1)
+### Desktop (v1.11.0)
 
 | Requirement | Minimum | Recommended |
 |---|---|---|
@@ -978,8 +993,9 @@ Produces `dist\FrogPaper.exe`. The `wallpapers/` folder must sit **beside** the 
 3. Set interval (1–60 minutes) with the slider
 4. Choose source: Generated, Manual, All Images, Favorites, or Styled
 5. Enable **Skip Duplicates** to avoid recent wallpapers
-6. Enable **Pause when a full-screen app is active** to auto-pause during games or videos
-7. Control from tray: Start/Pause/Resume/Stop, or advance manually with Next/Previous
+6. Optionally tick categories under **Tags in Rotation** so only wallpapers with those tags rotate (nothing ticked = every wallpaper)
+7. Enable **Pause when a full-screen app is active** to auto-pause during games or videos
+8. Control from tray: Start/Pause/Resume/Stop, or advance manually with Next/Previous
 
 > The slideshow timer resets automatically whenever you manually change the wallpaper.
 
@@ -993,6 +1009,7 @@ Produces `dist\FrogPaper.exe`. The `wallpapers/` folder must sit **beside** the 
 | **403 error (HuggingFace)** | Visit the model page on huggingface.co and accept terms. Some models require Pro. |
 | **First prompt feels slow** | Wait for *"Ready — prompt engine warm."* in the status bar. |
 | **Slideshow not rotating** | Ensure the source folder has images. For Favorites, add at least one image first. |
+| **Only a few wallpapers rotate** | Check **Settings > Slideshow > Tags in Rotation**: ticked tags narrow the rotation, and untagged wallpapers are skipped while any tag is ticked. Untick everything to rotate them all. |
 | **Wallpaper not changing** | Check the image exists in `wallpapers/generated/`. Verify Windows wallpaper permissions. |
 | **EXE shows empty gallery** | Ensure `wallpapers/` and subfolders are beside `FrogPaper.exe`. |
 | **System tray icon missing** | Install pystray: `pip install pystray` |

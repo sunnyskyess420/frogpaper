@@ -48,6 +48,9 @@ class SettingsPersistenceMixin:
         config['slideshow_source'] = app.SLIDESHOW_LABEL_TO_VALUE.get(source_value, source_value.lower()) or 'all'
         config['slideshow_order'] = app.slideshow_order_var.get()
         config['slideshow_skip_duplicates'] = bool(app.slideshow_skip_duplicates_var.get())
+        # Ticked categories in Settings > Slideshow > Tags in Rotation; empty
+        # list means "rotate every wallpaper".
+        config['slideshow_tags'] = self.get_rotation_tags()
 
         # Startup & tray
         config["remember_settings"] = bool(app.remember_settings_var.get())

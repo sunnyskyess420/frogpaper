@@ -1,4 +1,5 @@
 # slideshow.py - Extracted slideshow manager for FrogPaper
+import os
 from pathlib import Path
 from datetime import datetime
 import random
@@ -14,11 +15,26 @@ from utils import get_app_dir
 
 logger = logging.getLogger(__name__)
 
+# Tag filtering (Settings > Slideshow > Tags in Rotation).  Imported lazily
+# inside the lookup helper so this module keeps importing cleanly in tests and
+# in builds where the database layer is unavailable.
+def _default_tag_lookup(tag):
+    """Paths tagged with ``tag`` (delegates to gallery_manager)."""
+    from gallery_manager import get_images_by_tag
+    return get_images_by_tag(tag)
+
+
 BASEDIR = get_app_dir()
 LOGSDIR = BASEDIR / 'logs'
 FAVORITESDIR = BASEDIR / 'wallpapers' / 'favorites'
 STYLEDDIR = BASEDIR / 'wallpapers' / 'styled'
 SLIDESHOWSOURCES = ['generated', 'manual', 'all', 'favorites', 'styled']
+
+# Sources whose files can actually carry gallery tags. Favorites and Styled
+# are separate curated folders of copies that are tagged through their
+# originals, so a tag filter there would empty the rotation - they are left
+# unfiltered on purpose (the Settings card says so).
+TAG_FILTERED_SOURCES = ('all', 'generated', 'manual')
 
 # Wallpaper rotation intervals offered in Settings > Slideshow, in minutes:
 # short stops for a quick test drive, then the long ones (up to 24 hours).
@@ -65,6 +81,11 @@ def format_remaining(seconds):
 
 
 class SlideshowManager:
+    # Seconds a tag -> paths index stays warm before the tag store is re-read.
+    # Long enough to keep the once-a-second status refresh cheap, short enough
+    # that newly tagged wallpapers join the rotation without an app restart.
+    TAG_CACHE_TTL = 60.0
+
     def __init__(self, app_root, status_var):
         self.root = app_root
         self.status_var = status_var
@@ -78,6 +99,90 @@ class SlideshowManager:
         self._active_interval_minutes = None
         self._deadline = None  # Monotonic timestamp when next change should occur
         self._epoch = 0  # Incremented on each timer reschedule to ignore stale callbacks
+        # Tag rotation filter: empty list means "every wallpaper" (the old behaviour).
+        self.rotation_tags = []
+        self._tag_lookup = None  # Injectable for tests; None -> gallery_manager
+        self._tag_paths_cache = None  # set of normalised paths matching rotation_tags
+        self._tag_paths_cache_key = frozenset()
+        self._tag_paths_cache_at = 0.0
+
+    # ── Tag rotation filter ────────────────────────────────────────────────
+
+    def set_rotation_tags(self, tags):
+        """Replace the tag allow-list used to pick slideshow candidates.
+
+        Unticked (empty) means no tag filter at all, which keeps existing
+        setups rotating exactly what they rotated before.  Called whenever a
+        checkbox in Settings flips, so the very next tick honours it.
+        """
+        cleaned = []
+        for tag in tags or []:
+            name = str(tag).strip()
+            if name and name not in cleaned:
+                cleaned.append(name)
+        if cleaned == self.rotation_tags:
+            return
+        self.rotation_tags = cleaned
+        self._tag_paths_cache = None  # force a re-read with the new selection
+        logger.info("slideshow_tags_changed: %s", cleaned or "(all wallpapers)")
+
+    @staticmethod
+    def _normalize(path):
+        """Case-insensitive absolute key for comparing paths (no disk access)."""
+        try:
+            return os.path.normcase(os.path.abspath(str(path)))
+        except (TypeError, ValueError):
+            return str(path).lower()
+
+    def _allowed_paths(self):
+        """Normalised paths of images carrying any selected tag, or None.
+
+        None means "no tag filter". The result is memoised because
+        ``status_text()`` calls ``candidates()`` once a second; without the
+        memo every status refresh would hit the tag store.
+        """
+        if not self.rotation_tags:
+            return None
+        key = frozenset(self.rotation_tags)
+        now = time.monotonic()
+        if (
+            self._tag_paths_cache is not None
+            and self._tag_paths_cache_key == key
+            and now - self._tag_paths_cache_at < self.TAG_CACHE_TTL
+        ):
+            return self._tag_paths_cache
+
+        lookup = self._tag_lookup or _default_tag_lookup
+        allowed = set()
+        for tag in sorted(key):
+            try:
+                for path in lookup(tag):
+                    allowed.add(self._normalize(path))
+            except Exception as e:  # a broken tag store must not stop the timer
+                logger.warning("slideshow tag lookup failed for %r: %s", tag, e)
+        self._tag_paths_cache = allowed
+        self._tag_paths_cache_key = key
+        self._tag_paths_cache_at = now
+        logger.info(
+            "slideshow_tag_index_built: tags=%s images=%d", sorted(key), len(allowed)
+        )
+        return allowed
+
+    def tag_filter_active(self):
+        """True when a tag selection is currently narrowing the rotation."""
+        return bool(self.rotation_tags)
+
+    def tags_apply_to(self, source):
+        """True when the tag filter can be honoured for this source."""
+        return bool(self.rotation_tags) and source in TAG_FILTERED_SOURCES
+
+    def _no_candidates_message(self, source=None):
+        """Explain an empty candidate list in terms of the active filter."""
+        if source is None:
+            source = self._active_source()
+        if self.tags_apply_to(source):
+            return 'Slideshow: no wallpapers carry the ticked tags.'
+        return 'Slideshow: No wallpapers found.'
 
     def load_gallery(self, all_images):
         """Call this when gallery refreshes."""
@@ -118,6 +223,13 @@ class SlideshowManager:
             candidates.sort(key=lambda p: p.stat().st_mtime, reverse=True)
         elif order == 'oldest':
             candidates.sort(key=lambda p: p.stat().st_mtime)
+
+        # Tag rotation filter: keep only wallpapers carrying a ticked tag.
+        # Generated / Manual / All can be tagged; Favorites and Styled are
+        # curated copies, so they rotate whole (see TAG_FILTERED_SOURCES).
+        allowed = self._allowed_paths() if self.tags_apply_to(source) else None
+        if allowed is not None:
+            candidates = [p for p in candidates if self._normalize(p) in allowed]
         
         if skip_duplicates:
             # Filter out recent history (extract basename for comparison)
@@ -136,7 +248,7 @@ class SlideshowManager:
         """Perform one wallpaper change."""
         candidates = self.candidates(source, order, skip_duplicates)
         if not candidates:
-            self.status_var.set('Slideshow: No wallpapers found.')
+            self.status_var.set(self._no_candidates_message(source))
             return False
 
         chosen = random.choice(candidates) if order == 'random' else candidates[0]
@@ -402,7 +514,7 @@ class SlideshowManager:
         logger.info("slideshow_manual_advance: advance_once")
         candidates = self.candidates(source=self._active_source())
         if not candidates:
-            self.status_var.set('Slideshow: No wallpapers found.')
+            self.status_var.set(self._no_candidates_message())
             return False
 
         order = getattr(self, 'slideshow_order_var', None)
@@ -431,6 +543,9 @@ class SlideshowManager:
         """For UI label."""
         candidates_len = len(self.candidates(source=self._active_source()))
         source_display = getattr(self, 'slideshow_source_var', type('obj', (), {'get': lambda self: 'All Images'})()).get()
+        if self.tags_apply_to(self._active_source()):
+            tag_count = len(self.rotation_tags)
+            source_display = f"{source_display} · {tag_count} tag{'s' if tag_count != 1 else ''}"
         if self.running and self.paused:
             return f'Paused ({candidates_len}) {source_display}'
         if self.running:

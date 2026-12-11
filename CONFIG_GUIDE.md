@@ -42,6 +42,7 @@ These are the settings the Settings tab exposes. Types matter — the schema enf
 | `slideshow_source` | str | `"all"` | `all`, `generated`, `manual`, `favorites`, `styled` |
 | `slideshow_order` | str | `"random"` | `random`, `newest`, `oldest` |
 | `slideshow_skip_duplicates` | bool | `true` | No repeat until every image has been shown |
+| `slideshow_tags` | list | `[]` | Tag categories to include in the rotation. Empty = every wallpaper. Untagged wallpapers are skipped while the list is non-empty. Applies to `all` / `generated` / `manual`; `favorites` and `styled` rotate unfiltered |
 | `slideshow_pause_on_fullscreen` | bool | `true` | Don't rotate while a fullscreen app (game/video) is detected |
 | `minimize_to_tray` | bool | `true` | Minimize to system tray instead of the taskbar |
 | `remember_settings` | bool | `false` | When ON, prompt fields (subject, lighting, mood, …) persist across launches; when OFF, everything resets to starter defaults and saved values are wiped |

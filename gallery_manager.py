@@ -434,6 +434,36 @@ def get_all_tags() -> list[str]:
     return sorted(all_tags)
 
 
+def get_tag_counts() -> dict[str, int]:
+    """Count images per tag, in one pass over the tag store.
+
+    Used by Settings > Slideshow > Tags in Rotation so each checkbox can
+    show how many wallpapers it stands for without one query per tag.
+    """
+    db = _get_db()
+    if db is not None:
+        try:
+            session = db.get_db_session()
+            try:
+                from database import ImageTag
+                from sqlalchemy import func
+                rows = (
+                    session.query(ImageTag.tag, func.count(ImageTag.image_path))
+                    .group_by(ImageTag.tag)
+                    .all()
+                )
+                return {row[0]: int(row[1]) for row in rows}
+            finally:
+                session.close()
+        except Exception as e:
+            logger.warning("DB read failed in get_tag_counts; falling back to JSON: %s", e)
+    counts: dict[str, int] = {}
+    for entry in _load_tags_json()["tags"].values():
+        for tag in set(entry.get("tags", [])):
+            counts[tag] = counts.get(tag, 0) + 1
+    return counts
+
+
 def get_images_by_tag(tag: str) -> list[Path]:
     """Get all images with a specific tag."""
     db = _get_db()

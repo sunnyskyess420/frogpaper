@@ -12,6 +12,8 @@ import logging
 
 from utils import get_app_dir, get_bundle_dir
 
+import christmas_pack  # opt-in festive narrowing (see christmas_pack.py)
+
 logger = logging.getLogger(__name__)
 
 # Import keyword expansion system
@@ -845,6 +847,11 @@ def generate_themes(count: int = 5, user_keywords=None, subject_lock: bool = Tru
         scenic_mode = env_detected or (frog_detected and random.random() < 0.6)
     include_tech = should_include_tech(tokens)
     frog_sneak = get_frog_sneak_probability()
+    # The Christmas pack is a promise that the picture will be festive; a frog
+    # cameo in a snowman scene is exactly the surprise it promised not to
+    # deliver, so the dial is muted while the pack is on.
+    if frog_sneak and christmas_pack.is_enabled():
+        frog_sneak = 0.0
 
     literal_subject = custom_subject if custom_subject and subject_lock else ""
 

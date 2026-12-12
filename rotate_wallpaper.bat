@@ -6,7 +6,11 @@ REM  It runs silently in the background (no terminal window)
 REM ════════════════════════════════════════════════════════
 
 REM ── EDIT: path to your python.exe ────────────────────────
-set PYTHON=python
+REM  Python is found automatically; override with FROGPAPER_PYTHON.
+call "%~dp0find_python.bat"
+if errorlevel 1 (
+    exit /b 1
+)
 
 REM ── EDIT: path to your frogpaper project folder ──────────
 set PROJECT_DIR=%~dp0

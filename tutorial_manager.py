@@ -337,6 +337,23 @@ class TutorialManager:
                 "highlight": None,
                 "action": None,
             },
+            {
+                "title": "🎄 Christmas pack - festive picks only",
+                "content": (
+                    "The checkbox under the Random button keeps every pick "
+                    "festive while it is ticked: the dice and all seven rows "
+                    "draw only from the holiday set - santa claus, snowman, "
+                    "gingerbread house, christmas market square, log cabin "
+                    "interior, vintage christmas card, fairy lights, crimson "
+                    "and deep green.\n\n"
+                    "It is off unless you tick it, it never switches itself on "
+                    "in December, and it stays ticked next time you open the "
+                    "app. Untick it and the full lists are back. Typing your "
+                    "own value always works, pack or no pack."
+                ),
+                "highlight": None,
+                "action": None,
+            },
         ]
 
     def start_tutorial(self, tutorial_id: str):

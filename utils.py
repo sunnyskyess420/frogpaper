@@ -96,6 +96,7 @@ CONFIG_FILE = BASE_DIR / "config.json"
 _BUNDLED_DATA_FILES = [
     "keywords.json",
     "negative_presets.json",
+    "christmas_pack.json",
     "presets.json",
     "recipes.json",
     "templates.json",
@@ -224,6 +225,7 @@ CONFIG_SCHEMA = {
     "slideshow_source": str, "minimize_to_tray": bool,
     "slideshow_order": str, "slideshow_skip_duplicates": bool,
     "remember_settings": bool, "auto_generate_on_startup": bool,
+    "christmas_pack": bool,
     "startup_subject": str, "wallpaper_format": str,
     "wallpaper_quality": str, "slideshow_pause_on_fullscreen": bool,
     "auto_backup_enabled": bool, "sync_scope": str,

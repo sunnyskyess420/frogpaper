@@ -21,13 +21,20 @@ import tkinter as tk
 from tkinter import ttk, simpledialog
 
 from app_prompt_data import (
+    ATMOSPHERE_OPTIONS,
+    COLOR_FAMILIES,
     DEFAULT_NEGATIVE_PROMPT,
     DEFAULT_PROMPT_MODE_LABEL,
     DEFAULT_PROMPT_MODE_VALUE,
+    LIGHTING_OPTIONS,
+    MOOD_OPTIONS,
     PROMPT_MODE_OPTIONS,
     PROMPT_MODE_VALUE_TO_LABEL,
+    SETTING_OPTIONS,
     STYLE_MODES,
+    SUBJECT_OPTIONS,
 )
+import christmas_pack  # opt-in festive picker narrowing (see christmas_pack.py)
 from utils import load_config, save_config
 
 logger = logging.getLogger(__name__)
@@ -666,6 +673,74 @@ class FrogPaperAppDelegatesMixin:
 
     def random_theme(self):
         return self._gallery_tab.random_theme()
+
+
+    # ── Christmas pack (the mobile app's festive picker toggle) ────────────
+
+    @staticmethod
+    def _set_picker_values(widget, values) -> None:
+        """Replace one picker's option list, pinned stars included."""
+        try:
+            setter = getattr(widget, "set_base_values", None)
+            if callable(setter):
+                setter(list(values))
+            else:
+                widget.configure(values=list(values))
+        except Exception as exc:
+            logger.debug("christmas pack: could not update picker: %s", exc)
+
+    def apply_christmas_pack(self, enabled=None, *, save: bool = True) -> None:
+        """Narrow every prompt picker to the Christmas pack, or restore them.
+
+        The pack never rewrites what is already in a field: a value that is not a
+        pack member stays put, it just stops being offered. The style field is a
+        free-text entry on this build, so it has no list to narrow.
+        """
+        if enabled is None:
+            enabled = bool(self.christmas_pack_var.get())
+        enabled = bool(enabled)
+
+        theme_options = getattr(self, "THEME_VARIABLE_OPTIONS", None) or {}
+        plan = (
+            ("subject", "subject_entry", theme_options.get("subject", SUBJECT_OPTIONS)),
+            ("setting", "setting_entry", theme_options.get("setting", SETTING_OPTIONS)),
+            ("lighting", "lighting_entry", theme_options.get("lighting", LIGHTING_OPTIONS)),
+            ("mood", "mood_entry", theme_options.get("mood", MOOD_OPTIONS)),
+            ("atmosphere", "atmosphere_combo", theme_options.get("atmosphere", ATMOSPHERE_OPTIONS)),
+            ("color", "color_family_combo", COLOR_FAMILIES),
+        )
+        for category, attribute, source in plan:
+            widget = getattr(self, attribute, None)
+            if widget is None:
+                continue
+            self._set_picker_values(widget, christmas_pack.limit(category, source, enabled))
+
+        mode_widget = getattr(self, "mode_combo", None)
+        if mode_widget is not None:
+            modes = christmas_pack.limit(
+                "mode", getattr(self, "STYLE_MODES", STYLE_MODES), enabled)
+            self._set_picker_values(
+                mode_widget, [PROMPT_MODE_VALUE_TO_LABEL.get(mode, mode) for mode in modes])
+
+        try:
+            self.christmas_pack_var.set(enabled)
+        except Exception:
+            pass
+
+        if save:
+            christmas_pack.set_enabled(enabled)
+
+        try:
+            if enabled:
+                self.status_var.set("🎄 Christmas pack on - random picks and pickers stay festive")
+            else:
+                self.status_var.set("Christmas pack off - the full prompt banks are back")
+        except Exception:
+            pass
+
+    def on_christmas_pack_toggled(self) -> None:
+        """Checkbox handler: apply the pack and remember the choice."""
+        self.apply_christmas_pack(bool(self.christmas_pack_var.get()))
 
 
 

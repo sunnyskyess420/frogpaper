@@ -9,7 +9,9 @@ REM a vulnerable Pillow to ship in the EXE even after requirements.txt was
 REM pinned to a patched version.
 REM
 REM Behaviour:
-REM   1. Verifies the developer's Python is 3.11+ (Pillow 13 requires it).
+REM   1. Locates a working Python 3.11+ via find_python.bat (it RUNS each
+REM      candidate, because the Microsoft Store's python alias exists on PATH
+REM      without being an interpreter).
 REM   2. Creates a clean .venv-build in the repo root (reused on subsequent
 REM      runs unless --recreate-venv is passed or the venv is missing).
 REM   3. Installs requirements.txt into the venv with --upgrade-pip.
@@ -39,29 +41,25 @@ set "RECREATE_VENV=0"
 if /i "%~1"=="--recreate-venv" set "RECREATE_VENV=1"
 
 REM --- Locate a usable Python (3.11+) ---
-REM Prefer "python", fall back to "py -3.12", then "py -3.11".
-set "PY_CMD=python"
-where %PY_CMD% >nul 2>&1
-if errorlevel 1 (
-    set "PY_CMD=py -3.12"
-    where py >nul 2>&1
-    if errorlevel 1 (
-        set "PY_CMD=py -3.11"
-    )
-)
-
-echo Verifying Python version (3.11+ required)...
-%PY_CMD% -c "import sys; sys.exit(0 if sys.version_info >= (3, 11) else 1)"
+REM A bare `where python` is not enough: the Microsoft Store's app-execution
+REM alias is on PATH without being a Python, so find_python.bat RUNS every
+REM candidate through a version probe instead of trusting that it exists.
+set "PY_CMD="
+call "%~dp0find_python.bat"
 if errorlevel 1 (
     echo.
-    echo ERROR: Python 3.11 or newer is required. Pillow 13 dropped
+    echo ERROR: No working Python 3.11+ was found. Pillow 13 dropped
     echo        Python 3.10 support, so the build cannot proceed.
+    echo.
     echo        Install Python 3.11+ from https://www.python.org/downloads/
-    echo        and make sure it is on PATH.
+    echo        or point FROGPAPER_PYTHON at an interpreter, e.g.
+    echo          set FROGPAPER_PYTHON=C:\Python312\python.exe
     pause
     exit /b 3
 )
-echo Python version OK.
+set "PY_CMD=%PYTHON%"
+echo Build interpreter: %PY_CMD%
+%PY_CMD% -c "import sys; print('Python', sys.version.split()[0], 'at', sys.executable)"
 echo.
 
 REM --- Clean up old PyInstaller build artifacts (NOT the venv) ---

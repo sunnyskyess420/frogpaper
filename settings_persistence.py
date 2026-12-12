@@ -58,6 +58,8 @@ class SettingsPersistenceMixin:
         config["startup_subject"] = app.startup_subject_var.get().strip() or ""
         if hasattr(app, "frog_sneak_var"):
             config["frog_sneak"] = app.frog_sneak_var.get().strip() or "classic"
+        if hasattr(app, "christmas_pack_var"):
+            config["christmas_pack"] = bool(app.christmas_pack_var.get())
         config['minimize_to_tray'] = bool(app.minimize_to_tray_enabled)
 
         # HuggingFace token (dynamically created when HF provider is selected)

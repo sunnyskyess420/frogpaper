@@ -152,6 +152,30 @@ class TestAppStartupSmoke(unittest.TestCase):
         self.assertEqual(self.app._website_link.cget("text"), "Downloads & Updates")
         self.assertEqual(self.app._facebook_link.cget("text"), "Facebook Page")
 
+    def test_christmas_pack_switch_is_reachable(self):
+        """A switch inside the hidden Prompt Builder notebook is not shipped.
+
+        The pack controls the visible Random button, so it has to sit on the
+        visible sidebar next to it - winfo_viewable() is the only check that
+        catches a control that exists but nobody can click.
+        """
+        self.app.root.update_idletasks()
+        check = getattr(self.app, "christmas_pack_check", None)
+        self.assertIsNotNone(check, "the Christmas pack switch is missing")
+        self.assertTrue(check.winfo_viewable(),
+                        "the Christmas pack switch is not on screen")
+
+    def test_christmas_pack_switch_narrows_and_restores(self):
+        from app_prompt_data import THEME_VARIABLE_OPTIONS
+
+        self.app.apply_christmas_pack(True, save=False)
+        self.assertIn("santa claus", self.app.subject_entry._base_values)
+        self.assertNotIn("dragon", self.app.subject_entry._base_values)
+
+        self.app.apply_christmas_pack(False, save=False)
+        self.assertEqual(self.app.subject_entry._base_values,
+                         list(THEME_VARIABLE_OPTIONS["subject"]))
+
     def test_theme_engine_module_globals_resolvable(self):
         """Direct regression: the B2 split left apply_theme's globals behind."""
         import app_theme_engine as eng

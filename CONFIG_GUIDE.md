@@ -49,6 +49,7 @@ These are the settings the Settings tab exposes. Types matter — the schema enf
 | `auto_generate_on_startup` | bool | `false` | Generate a fresh random wallpaper at each launch; while ON, remembered settings are **not** restored on startup |
 | `startup_subject` | str | `""` | Subject used for the startup auto-generation (blank = random subject). The Halloween Edition seeds "Halloween"; the next release returns to the blank default |
 | `frog_sneak` | str | `"classic"` | How often a frog sneaks into random images (user-controlled replacement for the hard-coded frog bias in older builds): `off` / `rare` (~5%) / `classic` (~12%) / `party` (~50%) |
+| `christmas_pack` | bool | `false` | Switches the 🎄 Christmas pack on (checkbox under the sidebar's Random button): the dice, the startup random wallpaper and the subject / setting / lighting / mood / atmosphere / colour / mode pickers draw only from `christmas_pack.json`, and frog sneaks are muted. `false` restores the full banks. The app never turns it on by itself |
 | `auto_backup_enabled` | bool | `true` | Daily cloud backup |
 | `auto_backup_hour` | int | `11` | Hour of day, 0–23 |
 | `auto_backup_minute` | int | `15` | Minute of hour, 0–59 |

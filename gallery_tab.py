@@ -8,6 +8,8 @@ from datetime import datetime
 
 from theme import COLOR_BLACK, COLOR_MID_GRAY, COLOR_WHITE  # shared color constants (migrated inline hex)
 
+import christmas_pack  # opt-in festive picker narrowing (see christmas_pack.py)
+
 # Import thread-safe UI update functions
 try:
     from thread_manager import run_background, schedule_ui_update
@@ -5027,6 +5029,16 @@ class GalleryTab:
         moods = [option for option in app.THEME_VARIABLE_OPTIONS["mood"] if option]
         atmospheres = [option for option in app.THEME_VARIABLE_OPTIONS["atmosphere"] if option]
 
+        # The Christmas pack narrows every pool to its festive slice. While the
+        # toggle is off this is a no-op, so the dice behaves exactly as before.
+        pack_on = christmas_pack.is_enabled()
+        subjects = christmas_pack.limit("subject", subjects, pack_on)
+        settings = christmas_pack.limit("setting", settings, pack_on)
+        styles = christmas_pack.limit("style", styles, pack_on)
+        lightings = christmas_pack.limit("lighting", lightings, pack_on)
+        moods = christmas_pack.limit("mood", moods, pack_on)
+        atmospheres = christmas_pack.limit("atmosphere", atmospheres, pack_on)
+
         # Color options — sourced from module-level constants (exclude blank family so random always picks a color)
         picker = getattr(app, "fair_picker", None)
 
@@ -5036,7 +5048,10 @@ class GalleryTab:
                 return picker.pick(category, options)
             return random.choice(options)
 
-        family, variation = pick_colour_pair(picker)
+        if pack_on:
+            family, variation = christmas_pack.pick_colour(picker)
+        else:
+            family, variation = pick_colour_pair(picker)
         # Build color string like "rich gold" or just "gold"
         color_value = f"{variation} {family}".strip() if variation else family
 
@@ -5047,7 +5062,7 @@ class GalleryTab:
         app.set_active_mood(pick("mood", moods))
         app.set_active_color(color_value)
         app.set_active_atmosphere(pick("atmosphere", atmospheres))
-        random_mode = pick("mode", app.STYLE_MODES)
+        random_mode = pick("mode", christmas_pack.limit("mode", app.STYLE_MODES, pack_on))
         app.set_active_mode(random_mode)
         # Also update the sidebar mode combobox so generate() reads the correct value
         if hasattr(app, 'mode_var'):
@@ -5064,7 +5079,10 @@ class GalleryTab:
         except Exception:
             pass
         # Don't auto-generate - just set random values
-        app.status_var.set("Random prompt set - click Generate Image to create image")
+        if pack_on:
+            app.status_var.set("🎄 Christmas prompt set - click Generate Image to create image")
+        else:
+            app.status_var.set("Random prompt set - click Generate Image to create image")
 
 
     def refresh_grid_layout(self, cols):

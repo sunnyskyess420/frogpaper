@@ -10,14 +10,14 @@ Pip is the official mascot of FROGPAPER. While he might look like he’s about t
 
 **FrogPaper** is a two-app wallpaper studio.
 
-- **FrogPaper Desktop — v1.11.0** (Windows 10/11). Built with Python and Tkinter. Connects to 6 AI image generation providers (Pollinations.ai, Cloudflare Workers AI, Hugging Face, Prodia, Replicate, Fal.ai) and gives you a complete creative workflow — structured prompt building with negative prompt presets, a visual gallery with tagging and style filters, slideshow automation, text overlays, and native Windows wallpaper integration.
+- **FrogPaper Desktop — v1.12.0** (Windows 10/11). Built with Python and Tkinter. Connects to 6 AI image generation providers (Pollinations.ai, Cloudflare Workers AI, Hugging Face, Prodia, Replicate, Fal.ai) and gives you a complete creative workflow — structured prompt building with negative prompt presets, a visual gallery with tagging and style filters, slideshow automation, text overlays, and native Windows wallpaper integration.
 - **FrogPaper Mobile — v1.12.0** (Android 7.0+). Built with Expo / React Native. Generates phone wallpapers from a prompt or the Build screen, keeps them on the phone, and rotates them as your wallpaper.
 
 No browser. No account. Just the apps and your imagination.
 
 | App | Current version | Platform | Stack |
 |---|---|---|---|
-| **FrogPaper Desktop** | 1.11.0 | Windows 10 / 11 | Python 3.11+, Tkinter |
+| **FrogPaper Desktop** | 1.12.0 | Windows 10 / 11 | Python 3.11+, Tkinter |
 | **FrogPaper Mobile** | 1.12.0 | Android 7.0+ | Expo / React Native |
 
 ---
@@ -92,6 +92,7 @@ FrogPaper is a complete wallpaper creation and management studio in a single win
 | **Sidebar Controls** | 6 structured dropdowns + negative prompt builder, all action buttons at the top |
 | **Dropdown Filter & Recents** | Every list has a type-to-filter box and a 🕘 recently used row (last 5 picks, remembered across restarts) |
 | **Fair Random** | The dice deals from a shuffled bag — every option is used once before anything repeats, and the cycle survives a restart |
+| **Christmas Pack (🎄)** | One switch under the sidebar's Random button keeps the dice *and* every picker inside a curated festive set — 43 subjects, 24 settings, 13 styles, 13 lighting options, 12 moods, 13 atmospheres, 12 colour pairs (snow, candlelight, red/green/gold). Off by default, never switches itself on, mutes the frog sneaks while on |
 | **Pinned Favorites (★)** | Every dropdown item has a star button — pinned choices rise to a "★ FAVORITES" section at the top of each list; manage them all under Settings > Advanced > Favorite Dropdown Items |
 | **Negative Prompt Builder** | Preset checkboxes with term counts, custom terms, live preview, smart negatives |
 | **6 AI Providers** | Pollinations.ai (free), Cloudflare Workers AI (free tier), Hugging Face Inference, Prodia, Replicate, Fal.ai |
@@ -157,6 +158,18 @@ Every dropdown item carries a ☆ star button on its row. Click the star to **pi
 - Preview text box showing the combined result
 - Term counter and Reset button
 - Smart Negatives and Keep Subject Literal toggles live in **Settings > Advanced**
+
+**Christmas pack (🎄):**
+
+The checkbox under **Random** keeps every pick festive while it is ticked: the dice *and* all seven pickers (subject, setting, style, lighting, colour, mood, atmosphere) draw only from the holiday set.
+
+- **43 subjects** — santa claus, reindeer, snowman, gingerbread house, santa's workshop, elf toymaker, carol singers, ice skater on a frozen lake, snowy owl in flight…
+- **24 settings** — christmas market square, log cabin interior at christmas, cozy living room with a fireplace, ice rink in a town square, candlelit church interior, rooftop under falling snow…
+- **13 styles** — vintage christmas card, storybook illustration, woodcut print, paper cut-out, stained glass, claymation…
+- **13 lighting / 12 moods / 13 atmospheres** — fairy lights, fireplace glow, starlit snow; merry, magical, heartwarming; falling snow, frost in the air, chimney smoke
+- **12 colour pairs** — crimson, deep green, rich emerald, hazy gold, frosted silver, warm orange, bold scarlet, deep blue, pastel rose, soft ivory, frosted white
+
+Off by default, and it never switches itself on in December. The tick is remembered across restarts, a blank startup subject draws from the pack too, and frog cameos are muted while it is on — a frog in a snowman scene is exactly what the switch promises not to deliver. Untick it and the full lists are back; anything already typed in a row stays put. The lists live in `christmas_pack.json`, so you can edit them: values the app has never seen are still offered while the pack is on.
 
 ### Center Panel — Preview
 
@@ -376,6 +389,7 @@ FrogPaper/
 ├── sv_ttk_fix.py               # Recolors sv_ttk sprite images per theme
 ├── pinned_dropdowns.py         # Dropdown widget with pinned favourites, filter + recents
 ├── random_pick.py              # Shuffled-bag randomiser (every option used before repeats)
+├── christmas_pack.py           # 🎄 Christmas pack: narrows the dice and every picker
 ├── image_events.py             # Generation / favourite / delete / wallpaper event log
 ├── tutorial_manager.py         # Built-in tutorials
 ├── thread_manager.py           # Background thread/queue management
@@ -391,6 +405,7 @@ FrogPaper/
 ├── requirements-optional.txt   # optional: sentence-transformers (~2-3 GB)
 ├── config.template.json        # Clean first-run defaults
 ├── keywords.json               # Thematic keyword bank
+├── christmas_pack.json         # Holiday subjects/settings/styles/colours for the 🎄 switch
 ├── negative_presets.json       # Negative prompt presets
 ├── presets.json                # Saved preset bundles
 ├── recipes.json                # Recipe library
@@ -400,6 +415,7 @@ FrogPaper/
 ├── user_thesaurus.json         # User keyword mappings
 │
 ├── run_frogpaper.bat
+├── find_python.bat             # Picks a working 3.11+ interpreter (skips the Store alias stub)
 ├── build_frogpaper_exe.bat
 ├── build_installer.bat
 ├── FrogPaper.spec
@@ -469,6 +485,14 @@ Earlier Android releases: see the [frogpaper-mobile releases](https://github.com
 ---
 
 ## Desktop Changelog
+
+### v1.12.0 - Christmas Pack
+
+- **🎄 Christmas pack switch** under the sidebar's Random button: while it is ticked, the dice and all seven pickers draw only from a curated holiday set — 43 subjects (santa claus, snowman, gingerbread house, santa's workshop, carol singers, ice skater on a frozen lake…), 24 settings (christmas market square, log cabin interior at christmas, cozy living room with a fireplace, ice rink in a town square…), 13 styles (vintage christmas card, woodcut print, paper cut-out, stained glass…), 13 lighting options, 12 moods, 13 atmospheres and 12 colour pairs.
+- **Opt-in by design.** Off unless you tick it, never switches itself on in December, and the tick survives a restart. Untick it and the full lists are back; anything already typed in a row stays put.
+- **The startup wallpaper and the frog dial follow it.** A blank startup subject draws a festive one, and frog cameos are muted while the pack is on.
+- **The lists are data, not code.** `christmas_pack.json` can be edited, and values the app has never seen are still offered while the pack is on.
+- **Hidden-control guard.** The first build put the switch inside the hidden Prompt Builder notebook, where nobody could click it; a smoke test now asserts it is actually on screen.
 
 ### v1.11.0 - Tag-Filtered Wallpaper Rotation
 
@@ -882,7 +906,7 @@ Earlier Android releases: see the [frogpaper-mobile releases](https://github.com
 
 ## System Requirements
 
-### Desktop (v1.11.0)
+### Desktop (v1.12.0)
 
 | Requirement | Minimum | Recommended |
 |---|---|---|
@@ -914,7 +938,12 @@ If you have Python installed, just double-click:
 run_frogpaper.bat
 ```
 
-The batch file handles dependency checks and launches the app automatically.
+The batch file handles dependency checks and launches the app automatically. It finds a working Python 3.11+ itself; if your PATH only has the Microsoft Store's `python` alias (the one that says "Python was not found"), set `FROGPAPER_PYTHON` to a real interpreter and every launcher plus the build script will use it:
+
+```bat
+set FROGPAPER_PYTHON=C:\Users\you\AppData\Local\Programs\Python\Python312\python.exe
+run_frogpaper.bat
+```
 
 ---
 

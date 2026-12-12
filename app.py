@@ -2,13 +2,14 @@ import sys
 import os
 
 import image_events
+import christmas_pack
 from random_pick import FairPicker, pick_colour_pair
 
 from theme import COLOR_DIM_GRAY, COLOR_NEAR_BLACK, COLOR_WHITE  # shared color constants (migrated inline hex)
 
 # App version - single source of truth for version string
 # Must match the AppVersion in build_installer.bat and the GitHub release tag.
-APP_VERSION = "1.11.0"
+APP_VERSION = "1.12.0"
 
 # Edition label. Empty for a normal release; About then shows just the
 # version. Set it for seasonal builds ("Halloween Edition").
@@ -18,6 +19,7 @@ APP_EDITION = ""
 # first, last three releases: adding a release means editing this one list,
 # not hunting for a stale sentence in the dialog code.
 RELEASE_HISTORY = (
+    ("1.12.0", "Christmas pack, festive pickers"),
     ("1.11.0", "Tag-filtered wallpaper rotation"),
     ("1.10.1", "One-click in-app updates"),
     ("1.10.0", "Rounded cards and polish across the whole app"),
@@ -779,6 +781,11 @@ class FrogPaperApp(FrogPaperAppThemeMixin, FrogPaperAppGenerationMixin,
             value=config.get("startup_subject", DEFAULT_STARTUP_SUBJECT))
         self.frog_sneak_var = tk.StringVar(
             value=config.get("frog_sneak", "classic"))
+        # The Christmas pack: when on, every random pick and picker list comes
+        # from christmas_pack.json instead of the full banks (opt-in, off by
+        # default, and it never switches itself on).
+        self.christmas_pack_var = tk.BooleanVar(
+            value=bool(config.get(christmas_pack.CONFIG_KEY, False)))
 
         # Initialize status variables early for slideshow
         self.statusvar = tk.StringVar(value="Starting up...")
@@ -889,6 +896,14 @@ class FrogPaperApp(FrogPaperAppThemeMixin, FrogPaperAppGenerationMixin,
 
         self.build_ui()
         logger.info(f"build_ui: {time.perf_counter()-_t0:.2f}s")
+
+        # A pack left switched on last session must still see festive pickers on
+        # this launch. Saving is skipped: the value came from config.json.
+        if self.christmas_pack_var.get():
+            try:
+                self.apply_christmas_pack(True, save=False)
+            except Exception as exc:
+                logger.debug("christmas pack: could not restore pickers: %s", exc)
 
         _t1 = time.perf_counter()
         self.load_favorites()
@@ -1402,6 +1417,15 @@ class FrogPaperApp(FrogPaperAppThemeMixin, FrogPaperAppGenerationMixin,
         self._btn_settings = ttk.Button(util_bar, text=" Settings",
                    command=self._open_settings_window)
         self._btn_settings.grid(row=1, column=0, columnspan=2, sticky="ew", pady=(3, 0))
+
+        # ── Christmas pack: keeps the dice and every picker festive ──
+        # Lives beside the Random button because that is what it changes. The
+        # choice is saved in config.json and restored on the next launch.
+        self.christmas_pack_check = ttk.Checkbutton(
+            left, text="🎄 Christmas pack only",
+            variable=self.christmas_pack_var,
+            command=self.on_christmas_pack_toggled)
+        self.christmas_pack_check.pack(anchor="w", pady=(4, 0))
 
         ttk.Separator(left, orient="horizontal").pack(fill="x", pady=(2, 10))
 
@@ -2908,7 +2932,7 @@ def main():
                 def _startup_generate():
                     # Use the configured startup subject from settings (blank = random)
                     subject = app.startup_subject_var.get().strip() or ""
-                    app.set_active_subject(subject)
+                    pack_on = bool(app.christmas_pack_var.get())
                     # Randomize everything except subject. Each dropdown deals
                     # from its own shuffled bag, so a cycle covers the whole
                     # list before anything repeats.
@@ -2917,14 +2941,30 @@ def main():
                     lightings = [o for o in THEME_VARIABLE_OPTIONS["lighting"] if o]
                     moods = [o for o in THEME_VARIABLE_OPTIONS["mood"] if o]
                     atmospheres = [o for o in THEME_VARIABLE_OPTIONS.get("atmosphere", []) if o]
-                    family, variation = pick_colour_pair(getattr(app, "fair_picker", None))
+                    # Christmas pack on: narrow every pool, and give a blank
+                    # startup subject a festive one instead of leaving the
+                    # mixer to reach into the full bank.
+                    settings = christmas_pack.limit("setting", settings, pack_on)
+                    styles = christmas_pack.limit("style", styles, pack_on)
+                    lightings = christmas_pack.limit("lighting", lightings, pack_on)
+                    moods = christmas_pack.limit("mood", moods, pack_on)
+                    atmospheres = christmas_pack.limit("atmosphere", atmospheres, pack_on)
+                    if not subject and pack_on:
+                        subject = app.fair_picker.pick(
+                            "subject", christmas_pack.limit("subject", [], True))
+                    app.set_active_subject(subject)
+                    if pack_on:
+                        family, variation = christmas_pack.pick_colour(app.fair_picker)
+                    else:
+                        family, variation = pick_colour_pair(getattr(app, "fair_picker", None))
                     color_value = f"{variation} {family}".strip() if variation else family
                     random_setting = app.fair_picker.pick("setting", settings)
                     random_style = app.fair_picker.pick("style", styles)
                     random_lighting = app.fair_picker.pick("lighting", lightings)
                     random_mood = app.fair_picker.pick("mood", moods)
                     random_atmosphere = app.fair_picker.pick("atmosphere", atmospheres)
-                    random_mode = app.fair_picker.pick("mode", app.STYLE_MODES)
+                    random_mode = app.fair_picker.pick(
+                        "mode", christmas_pack.limit("mode", app.STYLE_MODES, pack_on))
 
                     # Apply random values to both sidebar and PB Quick Build widgets
                     app.set_active_setting(random_setting)

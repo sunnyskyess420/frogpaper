@@ -1979,6 +1979,10 @@ class FrogPaperApp(FrogPaperAppThemeMixin, FrogPaperAppGenerationMixin,
             "Facebook Page",
             "https://www.facebook.com/profile.php?id=61593290983998",
         )
+        self._chat_link = _footer_link(
+            "Community Chat",
+            "https://sunnyskyess420.github.io/frogpaper-website/?chat=open",
+        )
 
         ttk.Label(bottom, textvariable=self.statusvar).pack(side="right")
 

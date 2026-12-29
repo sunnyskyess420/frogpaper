@@ -1,7 +1,7 @@
 """The Christmas pack: an opt-in slice of the prompt builder's option banks.
 
-Mirrors the mobile app's toggle (Settings -> Appearance there; the checkbox
-beside "Random Prompt" here). While it is on, every random draw and every
+Mirrors the mobile app's toggle (Settings -> Appearance there; Settings ->
+General here). While it is on, every random draw and every
 picker list comes from a curated festive set -- snow, candlelight,
 red/green/gold, cozy scenes -- and nothing else. While it is off the banks are
 untouched, so the rest of the year sees exactly the vocabulary it always did.

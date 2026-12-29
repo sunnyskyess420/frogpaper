@@ -65,7 +65,7 @@ class TutorialManager:
             },
             {
                 "title": "The Prompt Builder",
-                "content": "The left panel is your Prompt Builder. It has 7 dropdown categories — Subject, Mode, Lighting, Color Family, Color Variation, Setting, and Atmosphere — plus keyword expansion to enrich your prompts automatically.",
+                "content": "The left panel is your Prompt Builder. Mood, Subject, Lighting and Setting are on show; open the More options row for Mode, Color Palette and Atmosphere. Keyword expansion enriches your prompts automatically. Hover any label for a one-line hint.",
                 "highlight": "prompt_builder",
                 "action": "show_prompt_builder"
             },
@@ -77,7 +77,7 @@ class TutorialManager:
             },
             {
                 "title": "Build Your Scene",
-                "content": "Fill in the remaining dropdowns to shape your wallpaper. Try 'Digital Art' mode, 'Golden Hour' lighting, a 'Warm' color family, and 'Forest' setting. Each choice adds detail to your prompt behind the scenes.",
+                "content": "Fill in the remaining dropdowns to shape your wallpaper. Try 'Golden Hour' lighting and a 'Forest' setting; open More options for Mode (e.g. 'Digital Art'), Color Palette (e.g. a warm family) and Atmosphere. Each choice adds detail to your prompt behind the scenes.",
                 "highlight": "style_dropdowns",
                 "action": "highlight_styles"
             },
@@ -112,7 +112,7 @@ class TutorialManager:
         return [
             {
                 "title": "Prompt Builder",
-                "content": "The left panel contains the structured prompt builder with 7 dropdown categories: Subject, Mode, Lighting, Color Family, Color Variation, Setting, and Atmosphere. Each dropdown supports pinned favorites — click the star to keep your go-to options at the top of the list.",
+                "content": "The left panel contains the structured prompt builder: Mood, Subject, Lighting and Setting up front, with Mode, Color Palette and Atmosphere under More options. Each dropdown supports pinned favorites — click the star to keep your go-to options at the top of the list.",
                 "highlight": "prompt_builder",
                 "action": "show_prompt_builder"
             },
@@ -340,12 +340,12 @@ class TutorialManager:
             {
                 "title": "🎄 Christmas pack - festive picks only",
                 "content": (
-                    "The checkbox under the Random button keeps every pick "
-                    "festive while it is ticked: the dice and all seven rows "
-                    "draw only from the holiday set - santa claus, snowman, "
-                    "gingerbread house, christmas market square, log cabin "
-                    "interior, vintage christmas card, fairy lights, crimson "
-                    "and deep green.\n\n"
+                    "Settings > General has a Christmas pack switch that keeps "
+                    "every pick festive while it is ticked: the dice and all "
+                    "seven rows draw only from the holiday set - santa claus, "
+                    "snowman, gingerbread house, christmas market square, log "
+                    "cabin interior, vintage christmas card, fairy lights, "
+                    "crimson and deep green.\n\n"
                     "It is off unless you tick it, it never switches itself on "
                     "in December, and it stays ticked next time you open the "
                     "app. Untick it and the full lists are back. Typing your "

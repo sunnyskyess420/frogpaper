@@ -95,6 +95,39 @@ class SettingsCategoriesMixin:
         res_combo.bind("<<ComboboxSelected>>", lambda e: [self._on_dimension_preset_changed(), self._mark_dirty()])
         res_combo.bind("<MouseWheel>", lambda e: "break")
 
+        # Christmas pack card - keeps the dice and every prompt list festive.
+        # Toggling applies straight away and is saved to config.json, so it
+        # survives closing Settings without pressing Save.
+        pack_card = SettingCard(frame, "Christmas Pack",
+                                "Keep random picks and prompt lists festive.",
+                                pal, pal.get("accent", COLOR_ACCENT))
+
+        app.christmas_pack_check = tk.Checkbutton(
+            pack_card.get_content(),
+            text="🎄 Christmas pack only",
+            variable=app.christmas_pack_var,
+            font=("Segoe UI", 10),
+            fg=pal["text"],
+            bg=pal["card_bg"],
+            selectcolor=pal.get("entrybg", pal["card_bg"]),
+            activebackground=pal["card_bg"],
+            activeforeground=pal["text"],
+            command=app.on_christmas_pack_toggled
+        )
+        app.christmas_pack_check.pack(fill="x", pady=8, anchor="w")
+
+        pack_helper = tk.Label(
+            pack_card.get_content(),
+            text="Keeps the dice and every prompt list festive (Santa, snowmen, "
+                 "gingerbread...). Untick it for the full year-round lists. "
+                 "Anything you typed yourself is never changed.",
+            font=("Segoe UI", 9),
+            fg=pal["muted"],
+            bg=pal["card_bg"],
+            wraplength=600
+        )
+        pack_helper.pack(fill="x", pady=6, anchor="w")
+
     def _build_generation_category(self, parent, pal):
         """Build Generation settings category."""
         app = self.app

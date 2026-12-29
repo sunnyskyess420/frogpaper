@@ -10,7 +10,7 @@ Pip is the official mascot of FROGPAPER. While he might look like he’s about t
 
 **FrogPaper** is a two-app wallpaper studio.
 
-- **FrogPaper Desktop — v1.12.0** (Windows 10/11). Built with Python and Tkinter. Connects to 6 AI image generation providers (Pollinations.ai, Cloudflare Workers AI, Hugging Face, Prodia, Replicate, Fal.ai) and gives you a complete creative workflow — structured prompt building with negative prompt presets, a visual gallery with tagging and style filters, slideshow automation, text overlays, and native Windows wallpaper integration.
+- **FrogPaper Desktop — v1.13.0** (Windows 10/11). Built with Python and Tkinter. Connects to 6 AI image generation providers (Pollinations.ai, Cloudflare Workers AI, Hugging Face, Prodia, Replicate, Fal.ai) and gives you a complete creative workflow — structured prompt building with negative prompt presets, a visual gallery with tagging and style filters, slideshow automation, text overlays, and native Windows wallpaper integration.
 - **FrogPaper Mobile — v1.12.0** (Android 7.0+). Built with Expo / React Native. Generates phone wallpapers from a prompt or the Build screen, keeps them on the phone, and rotates them as your wallpaper.
 
 No browser. No account. Just the apps and your imagination.
@@ -51,7 +51,7 @@ setx HUGGINGFACE_TOKEN hf_your_token_here
 ```
 
 **3. Generate Your First Wallpaper**
-1. Use the sidebar dropdowns to select: Subject, Mode, Lighting, Color Palette, Setting, Atmosphere
+1. Pick a Subject, Lighting and Setting (Mood sits just above Subject); open **▸ More options** for Mode, Color Palette and Atmosphere
 2. Click **Generate Image** at the top of the sidebar
 3. Browse the result in the center preview
 4. Click **Set as Wallpaper** in the gallery panel
@@ -89,10 +89,10 @@ FrogPaper is a complete wallpaper creation and management studio in a single win
 | Feature | Description |
 |---|---|
 | **Three-Column Layout** | Sidebar controls, center preview, right gallery panel — everything visible at once |
-| **Sidebar Controls** | 6 structured dropdowns + negative prompt builder, all action buttons at the top |
+| **Sidebar Controls** | 6 structured dropdowns (Mood, Subject, Lighting, Setting up front; Mode, Color Palette, Atmosphere under **More options**) + negative prompt builder, all action buttons at the top |
 | **Dropdown Filter & Recents** | Every list has a type-to-filter box and a 🕘 recently used row (last 5 picks, remembered across restarts) |
 | **Fair Random** | The dice deals from a shuffled bag — every option is used once before anything repeats, and the cycle survives a restart |
-| **Christmas Pack (🎄)** | One switch under the sidebar's Random button keeps the dice *and* every picker inside a curated festive set — 43 subjects, 24 settings, 13 styles, 13 lighting options, 12 moods, 13 atmospheres, 12 colour pairs (snow, candlelight, red/green/gold). Off by default, never switches itself on, mutes the frog sneaks while on |
+| **Christmas Pack (🎄)** | One switch in **Settings > General** keeps the dice *and* every picker inside a curated festive set — 43 subjects, 24 settings, 13 styles, 13 lighting options, 12 moods, 13 atmospheres, 12 colour pairs (snow, candlelight, red/green/gold). Off by default, never switches itself on, mutes the frog sneaks while on |
 | **Pinned Favorites (★)** | Every dropdown item has a star button — pinned choices rise to a "★ FAVORITES" section at the top of each list; manage them all under Settings > Advanced > Favorite Dropdown Items |
 | **Negative Prompt Builder** | Preset checkboxes with term counts, custom terms, live preview, smart negatives |
 | **6 AI Providers** | Pollinations.ai (free), Cloudflare Workers AI (free tier), Hugging Face Inference, Prodia, Replicate, Fal.ai |
@@ -137,19 +137,22 @@ All action buttons sit at the **top** for instant access, followed by a separato
 
 **Action Buttons (top):**
 - **Generate Prompt** / **Generate Image** — primary green buttons, side by side
-- **Random** / **Cancel** — utility buttons, side by side
-- **Settings** — full-width, opens the Settings dialog
+- **🎲 Surprise Me** — full-width button right under Generate: fills every field with a fresh random pick (hover for the hint)
+- **Cancel** / **Settings** — utility buttons, side by side
 
 **Configuration Dropdowns:**
 
+Hover any field label for a one-sentence hint about what it does. Mood, Subject, Lighting and Setting are always on show; Mode, Color Palette and Atmosphere live behind a **▸ More options** row (click it, or Tab to it and press Enter/Space) to keep the sidebar calm.
+
 Every dropdown item carries a ☆ star button on its row. Click the star to **pin** that choice: pinned items move into a "★ FAVORITES" section at the top of the list and are shown with a ★ prefix when selected, so your go-to subjects and styles are always one click away. Click the star again to unpin. The full favorites manager lives in **Settings > Advanced > Favorite Dropdown Items**.
 
+- **Mood** — The feeling of the picture (cozy, epic, dreamy, etc.)
 - **Subject** — What to generate (frog, dragon, owl, cat, 100+ options)
-- **Mode** — Artistic style: Stylized, Realistic, Cinematic, Anime, Dark Fantasy, Painterly, Pixel Art, Minimalist, Product Photo, Surreal
 - **Lighting** — Light source (neon, volumetric, monitor glow, blacklight, bloom, etc.)
-- **Color Palette** — Two side-by-side dropdowns: Color Family (63 colors) + Color Variation (47 modifiers)
 - **Setting** — Environment/location (120+ options)
-- **Atmosphere** — Mood (mist, fog, particles, etc.)
+- **More options ▸ Mode** — Artistic style: Stylized, Realistic, Cinematic, Anime, Dark Fantasy, Painterly, Pixel Art, Minimalist, Product Photo, Surreal
+- **More options ▸ Color Palette** — Two side-by-side dropdowns: Color Family (63 colors) + Color Variation (47 modifiers)
+- **More options ▸ Atmosphere** — Mood (mist, fog, particles, etc.)
 
 **Negative Prompt Builder:**
 - Preset checkboxes with term counts in gray (e.g., "Minimal Clutter (6)")
@@ -161,7 +164,7 @@ Every dropdown item carries a ☆ star button on its row. Click the star to **pi
 
 **Christmas pack (🎄):**
 
-The checkbox under **Random** keeps every pick festive while it is ticked: the dice *and* all seven pickers (subject, setting, style, lighting, colour, mood, atmosphere) draw only from the holiday set.
+The checkbox in **Settings > General** keeps every pick festive while it is ticked: the dice *and* all seven pickers (subject, setting, style, lighting, colour, mood, atmosphere) draw only from the holiday set.
 
 - **43 subjects** — santa claus, reindeer, snowman, gingerbread house, santa's workshop, elf toymaker, carol singers, ice skater on a frozen lake, snowy owl in flight…
 - **24 settings** — christmas market square, log cabin interior at christmas, cozy living room with a fireplace, ice rink in a town square, candlelit church interior, rooftop under falling snow…
@@ -485,6 +488,15 @@ Earlier Android releases: see the [frogpaper-mobile releases](https://github.com
 ---
 
 ## Desktop Changelog
+
+### v1.13.0 - Calmer Sidebar, Friendlier Settings
+
+- **The Christmas pack switch moved off the main page** into **Settings > General**, in its own Christmas Pack card. It still applies immediately, remembers your choice, and narrows the dice and every picker to festive options.
+- **A calmer sidebar.** Mood, Subject, Lighting and Setting stay up front; Mode, Color Palette and Atmosphere now live under a collapsed **▸ More options** row (click it, or Tab and press Enter/Space).
+- **🎲 Surprise Me.** The Random button is now a full-width button right under Generate, the same size as the Generate buttons, so the main way to start is easy to find.
+- **Hover hints.** Hover any sidebar field label for a one-sentence plain-English description of what it does.
+- **Settings polish.** The Settings window reopens on the last category you used, closes with Escape, and has a **Reset to Defaults** button with a confirmation prompt. API keys, favorites, files and cloud backups are kept.
+- **Theme-switch fix.** Closing Settings no longer leaves the theme engine pointing at destroyed widgets, so switching themes afterwards works cleanly.
 
 ### v1.12.0 - Christmas Pack
 
@@ -988,7 +1000,7 @@ Produces `dist\FrogPaper.exe`. The `wallpapers/` folder must sit **beside** the 
 ### Building Prompts
 
 **Sidebar Method:**
-1. Fill the dropdowns: Subject, Mode, Lighting, Color Palette, Setting, Atmosphere
+1. Fill the dropdowns: Subject, Lighting and Setting (open **More options** for Mode, Color Palette and Atmosphere)
 2. Optionally configure negative prompt presets and custom terms
 3. Click **Generate Image** at the top of the sidebar
 

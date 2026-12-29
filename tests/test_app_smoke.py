@@ -102,6 +102,24 @@ class TestAppStartupSmoke(unittest.TestCase):
         except Exception:
             pass
 
+    def _close_settings_window(self):
+        """Close the Settings popup the way its X button / Escape does."""
+        win = getattr(self.app, "_settings_win", None)
+        if win is None:
+            return
+        try:
+            handler = win.protocol("WM_DELETE_WINDOW")
+            if handler:
+                win.tk.call(handler)
+            else:
+                win.destroy()
+        except Exception:
+            try:
+                win.destroy()
+            except Exception:
+                pass
+        self.app._settings_win = None
+
     def test_app_built_with_valid_theme(self):
         self.assertIsNotNone(self.app)
         from app_themes import THEMES
@@ -152,18 +170,63 @@ class TestAppStartupSmoke(unittest.TestCase):
         self.assertEqual(self.app._website_link.cget("text"), "Downloads & Updates")
         self.assertEqual(self.app._facebook_link.cget("text"), "Facebook Page")
 
-    def test_christmas_pack_switch_is_reachable(self):
-        """A switch inside the hidden Prompt Builder notebook is not shipped.
+    def test_christmas_pack_switch_lives_in_settings(self):
+        """The pack switch was moved off the main page into Settings.
 
-        The pack controls the visible Random button, so it has to sit on the
-        visible sidebar next to it - winfo_viewable() is the only check that
-        catches a control that exists but nobody can click.
+        It must not be on the main page any more (that was the clutter the
+        move removed), and it must be visible in the Settings window - the
+        hidden Prompt Builder notebook copy does not count, so
+        winfo_viewable() is checked inside the real popup.
         """
+        import tkinter as tk
+
         self.app.root.update_idletasks()
-        check = getattr(self.app, "christmas_pack_check", None)
-        self.assertIsNotNone(check, "the Christmas pack switch is missing")
-        self.assertTrue(check.winfo_viewable(),
-                        "the Christmas pack switch is not on screen")
+
+        def _descendants(widget):
+            for child in widget.winfo_children():
+                yield child
+                yield from _descendants(child)
+
+        # Before Settings is opened, nothing on the main window offers it.
+        main_texts = []
+        for widget in _descendants(self.app.root):
+            if widget.winfo_toplevel() is not self.app.root:
+                continue  # skip any Toplevel popups
+            if not widget.winfo_viewable():
+                continue  # skip the hidden settings/tab copies
+            try:
+                main_texts.append(str(widget.cget("text")))
+            except tk.TclError:
+                pass
+        self.assertFalse(
+            any("Christmas pack" in text for text in main_texts),
+            "the Christmas pack switch is still on the main page",
+        )
+
+        # Opening the popup repoints app.settings_canvas / settings_inner at
+        # the popup's widgets; put them back after closing so later theme
+        # tests do not touch a destroyed canvas.
+        self.app._open_settings_window()
+        win = self.app._settings_win
+        try:
+            self.app.root.update_idletasks()
+            check = getattr(self.app, "christmas_pack_check", None)
+            self.assertIsNotNone(check, "the Christmas pack switch is missing")
+            self.assertIs(check.winfo_toplevel(), win,
+                          "the Christmas pack switch is not inside Settings")
+            self.assertTrue(check.winfo_viewable(),
+                            "the Christmas pack switch is not on screen")
+
+            # Clicking it applies the pack and remembers the choice.
+            was_on = bool(self.app.christmas_pack_var.get())
+            check.invoke()
+            self.assertEqual(bool(self.app.christmas_pack_var.get()), not was_on)
+            if not was_on:
+                self.assertIn("santa claus", self.app.subject_entry._base_values)
+            check.invoke()
+            self.assertEqual(bool(self.app.christmas_pack_var.get()), was_on)
+        finally:
+            self._close_settings_window()
 
     def test_christmas_pack_switch_narrows_and_restores(self):
         from app_prompt_data import THEME_VARIABLE_OPTIONS
@@ -175,6 +238,141 @@ class TestAppStartupSmoke(unittest.TestCase):
         self.app.apply_christmas_pack(False, save=False)
         self.assertEqual(self.app.subject_entry._base_values,
                          list(THEME_VARIABLE_OPTIONS["subject"]))
+
+    def test_sidebar_more_options_starts_collapsed_and_toggles(self):
+        """Everyday fields stay on show; Mode/Color/Atmosphere are one click away."""
+        app = self.app
+        app.root.update_idletasks()
+
+        for name in ("mood_entry", "subject_entry", "lighting_entry", "setting_entry"):
+            self.assertTrue(getattr(app, name).winfo_viewable(),
+                            f"{name} should be visible on the sidebar")
+
+        self.assertFalse(app._more_options_open)
+        for name in ("mode_combo", "color_family_combo", "atmosphere_combo"):
+            self.assertFalse(getattr(app, name).winfo_viewable(),
+                             f"{name} should start folded under More options")
+
+        try:
+            app._toggle_more_options()
+            app.root.update_idletasks()
+            self.assertTrue(app._more_options_open)
+            self.assertIn("▾", app._sidebar_more_toggle.cget("text"))
+            for name in ("mode_combo", "color_family_combo", "atmosphere_combo"):
+                self.assertTrue(getattr(app, name).winfo_viewable(),
+                                f"{name} should show when More options is open")
+        finally:
+            if app._more_options_open:
+                app._toggle_more_options()
+            app.root.update_idletasks()
+        self.assertIn("▸", app._sidebar_more_toggle.cget("text"))
+
+    def test_sidebar_random_is_a_full_width_button(self):
+        """Surprise Me sits under Generate at the same size, not in a corner."""
+        app = self.app
+        app.root.update_idletasks()
+        self.assertTrue(app._btn_random.winfo_viewable())
+        self.assertIn("Surprise Me", app._btn_random.cget("text"))
+        self.assertIsNotNone(app._rounded_random_btn)
+        self.assertGreaterEqual(app._rounded_random_btn.width,
+                                app._rounded_gen_btn.width * 2)
+
+    def test_sidebar_field_labels_have_hover_hints(self):
+        app = self.app
+        self.assertGreaterEqual(len(app._sidebar_tooltips), 8)
+        hints = " ".join(tip.text for tip in app._sidebar_tooltips).lower()
+        for needle in ("feeling", "picture", "lit", "takes place",
+                       "colour", "weather", "random"):
+            self.assertIn(needle, hints)
+
+    def test_escape_closes_the_settings_window(self):
+        app = self.app
+        app._open_settings_window()
+        win = app._settings_win
+        try:
+            app.root.update_idletasks()
+            win.focus_force()
+            win.event_generate("<Escape>", when="now")
+            app.root.update_idletasks()
+            self.assertIsNone(app._settings_win,
+                              "Escape should close the Settings window")
+        finally:
+            if getattr(app, "_settings_win", None) is not None:
+                self._close_settings_window()
+
+    def test_settings_remembers_the_last_category(self):
+        import utils as utils_mod
+        from settings_tab import SettingsTab
+
+        app = self.app
+        app._open_settings_window()
+        try:
+            app.root.update_idletasks()
+            st = app._settings_tab
+            st.sidebar_nav.select_category("appearance")
+            app.root.update_idletasks()
+            self.assertEqual(st._current_category, "appearance")
+            self.assertEqual(
+                utils_mod.load_config().get("settings_last_category"),
+                "appearance")
+            # A fresh SettingsTab (next launch) opens on the remembered tab.
+            self.assertEqual(SettingsTab(app)._current_category, "appearance")
+        finally:
+            try:
+                self.app._settings_tab.sidebar_nav.select_category("general")
+            except Exception:
+                pass
+            self._close_settings_window()
+
+    def test_reset_to_defaults_restores_preferences_and_keeps_keys(self):
+        from unittest.mock import patch
+        import utils as utils_mod
+
+        app = self.app
+        app._open_settings_window()
+        try:
+            app.root.update_idletasks()
+            st = app._settings_tab
+            # Move several preferences away from their defaults.
+            app.wallpaper_format_var.set("JPEG")
+            app.wallpaper_quality_var.set("Maximum")
+            app.christmas_pack_var.set(True)
+            app.apply_christmas_pack(True, save=False)
+            app.slideshow_enabled_var.set(True)
+            app.frog_sneak_var.set("party")
+            app.auto_generate_on_startup_var.set(True)
+            cfg = utils_mod.load_config()
+            cfg["huggingface_token"] = "hf_secret"
+            utils_mod.save_config(cfg)
+
+            with patch.object(app._dialog, "ask", return_value=True) as ask, \
+                    patch.object(app._dialog, "info") as _info:
+                st._on_reset_defaults()
+
+            self.assertTrue(ask.called, "Reset must ask for confirmation first")
+            self.assertEqual(app.wallpaper_format_var.get(), "PNG")
+            self.assertEqual(app.wallpaper_quality_var.get(), "Low")
+            self.assertFalse(app.christmas_pack_var.get())
+            self.assertFalse(app.slideshow_enabled_var.get())
+            self.assertEqual(app.frog_sneak_var.get(), "classic")
+            self.assertFalse(app.auto_generate_on_startup_var.get())
+            self.assertEqual(app.provider_var.get(),
+                             "Pollinations.ai (Free - No Key)")
+
+            saved = utils_mod.load_config()
+            self.assertEqual(saved.get("wallpaper_format"), "PNG")
+            self.assertEqual(saved.get("wallpaper_quality"), "Low")
+            self.assertFalse(saved.get("christmas_pack"))
+            self.assertIs(saved.get("slideshow_pause_on_fullscreen"), True)
+            self.assertEqual(saved.get("huggingface_token"), "hf_secret")
+
+            # Declining the prompt changes nothing.
+            app.wallpaper_format_var.set("JPEG")
+            with patch.object(app._dialog, "ask", return_value=False):
+                st._on_reset_defaults()
+            self.assertEqual(app.wallpaper_format_var.get(), "JPEG")
+        finally:
+            self._close_settings_window()
 
     def test_theme_engine_module_globals_resolvable(self):
         """Direct regression: the B2 split left apply_theme's globals behind."""

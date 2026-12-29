@@ -782,16 +782,42 @@ class PromptTab:
         except Exception:
             pass
 
-        # Build settings content directly inside this window
+        # Build settings content directly inside this window. Keep the
+        # app-level canvas refs so closing the popup can restore them -
+        # otherwise a later theme switch would touch the destroyed popup.
+        prev_settings_canvas = getattr(app, "settings_canvas", None)
+        prev_settings_inner = getattr(app, "settings_inner", None)
+
         container = ttk.Frame(win)
         container.pack(fill="both", expand=True)
         app._build_settings_tab(container)
 
+        def _restore_settings_widget_refs():
+            for attr, prev in (("settings_canvas", prev_settings_canvas),
+                               ("settings_inner", prev_settings_inner)):
+                current = getattr(app, attr, None)
+                try:
+                    alive = current is not None and current.winfo_exists()
+                except Exception:
+                    alive = False
+                if not alive and prev is not None:
+                    try:
+                        if prev.winfo_exists():
+                            setattr(app, attr, prev)
+                    except Exception:
+                        pass
+
         def _on_close():
             win.destroy()
             app._settings_win = None
+            _restore_settings_widget_refs()
+
+        def _on_escape(_event=None):
+            _on_close()
+            return "break"
 
         win.protocol("WM_DELETE_WINDOW", _on_close)
+        win.bind("<Escape>", _on_escape)
 
 
     def _open_template_edit_dialog(self, source, *, is_recipe):

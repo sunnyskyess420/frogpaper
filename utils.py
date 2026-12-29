@@ -215,6 +215,7 @@ CONFIG_SCHEMA = {
     "last_style": str, "last_setting": str, "last_lighting": str,
     "last_mood": str, "last_color": str, "last_atmosphere": str,
     "app_theme": str, "first_run_completed": bool,
+    "settings_last_category": str,
     "last_neg_preset_selections": dict, "last_neg_custom_terms": str,
     "completed_tutorials": list,
     "dropbox_app_key": str, "dropbox_app_secret": str,

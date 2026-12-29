@@ -25,6 +25,8 @@ from settings_components import (
     SidebarNav
 )
 
+from utils import load_config, save_config
+
 logger = logging.getLogger(__name__)
 
 # STATUS_COLORS now lives in theme.py (single source of truth) and is
@@ -107,7 +109,16 @@ class SettingsTab(SettingsCategoriesMixin, SettingsProvidersMixin, SettingsSlide
 
     def __init__(self, app):
         self.app = app
-        self._current_category = "general"
+        # Reopen Settings on the category you last used (persisted in config).
+        try:
+            saved_category = load_config().get("settings_last_category", "general")
+        except Exception:
+            saved_category = "general"
+        if not isinstance(saved_category, str) or not saved_category:
+            saved_category = "general"
+        self._current_category = saved_category
+        self._saved_category = saved_category
+        self._building_settings = False
         self._category_frames = {}
         self._dirty = False
         self.sidebar_nav = None
@@ -202,24 +213,44 @@ class SettingsTab(SettingsCategoriesMixin, SettingsProvidersMixin, SettingsSlide
         self._build_advanced_category(inner, pal)
         self._build_help_category(inner, pal)
         
-        # Sidebar navigation callback
+        # Sidebar navigation callback. SidebarNav selects the first category
+        # while it is being constructed; ignore that initial call so it cannot
+        # overwrite the remembered category before we restore it below.
+        self._building_settings = True
+
         def on_category_select(cat_id):
+            if self._building_settings:
+                return
             self._switch_category(cat_id)
-        
+            self._remember_category(cat_id)
+
         sidebar = SidebarNav(body_container, categories, on_category_select, pal, width=220)
         self.sidebar_nav = sidebar
-        
+
         # Visible separator line between sidebar and content
         sep = tk.Frame(body_container, bg=pal.get("border_color", COLOR_GRAY_700), width=1)
         sep.pack(side="left", fill="y")
         self._settings_sep = sep
         content_area.pack(side="left", fill="both", expand=True)
-        
-        # Show first category
+
+        # Show the remembered category (or General on first use)
         initial_category = self._current_category if self._current_category in self._category_frames else "general"
         self._switch_category(initial_category)
         if sidebar._selected_category != initial_category:
             sidebar.select_category(initial_category)
+        self._building_settings = False
+
+    def _remember_category(self, category_id):
+        """Persist the open Settings category so the next visit resumes there."""
+        if category_id == getattr(self, "_saved_category", None):
+            return
+        try:
+            config = load_config()
+            config["settings_last_category"] = category_id
+            save_config(config)
+            self._saved_category = category_id
+        except Exception as exc:
+            logger.debug("Could not remember settings category: %s", exc)
 
     def _switch_category(self, category_id):
         """Switch between category views."""
@@ -295,6 +326,11 @@ class SettingsTab(SettingsCategoriesMixin, SettingsProvidersMixin, SettingsSlide
         # Save button with hover binding
         save_btn = ttk.Button(content, text="Save Settings", command=self._on_save)
         save_btn.pack(side="right")
+        # Reset sits left of Save (first packed = rightmost in Tk)
+        reset_btn = ttk.Button(content, text="Reset to Defaults",
+                               command=self._on_reset_defaults)
+        reset_btn.pack(side="right", padx=(0, 8))
+        self._reset_defaults_btn = reset_btn
 
     def _on_save(self):
         """Handle save button click with visual confirmation."""

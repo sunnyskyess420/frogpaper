@@ -1112,6 +1112,7 @@ class FrogPaperAppThemeMixin:
                       "_sidebar_lighting_lbl", "_sidebar_color_lbl",
                       "_sidebar_subj_lbl", "_sidebar_setting_lbl",
                       "_sidebar_atm_lbl", "_sidebar_mood_lbl",
+                      "_sidebar_more_toggle",
                       "_sidebar_neg_lbl", "_sidebar_cn_lbl"):
             w = getattr(self, attr, None)
             if w and isinstance(w, tk.Label):
@@ -1472,6 +1473,15 @@ class FrogPaperAppThemeMixin:
                 self._rounded_prompt_btn._render_images(
                     self._rounded_prompt_btn.width, self._rounded_prompt_btn.height)
                 self._rounded_prompt_btn._on_leave()
+            if hasattr(self, '_rounded_random_btn') and self._rounded_random_btn:
+                # Surprise Me shares the secondary look so the Generate Image
+                # button stays the single primary action.
+                self._rounded_random_btn.fill_color = secondary_fill
+                self._rounded_random_btn.text_color = secondary_fg
+                self._rounded_random_btn.gradient_end = secondary_fill
+                self._rounded_random_btn._render_images(
+                    self._rounded_random_btn.width, self._rounded_random_btn.height)
+                self._rounded_random_btn._on_leave()
 
         except Exception as e:
             logger.debug(f"UI effects apply error: {e}")

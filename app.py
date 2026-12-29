@@ -5,11 +5,11 @@ import image_events
 import christmas_pack
 from random_pick import FairPicker, pick_colour_pair
 
-from theme import COLOR_DIM_GRAY, COLOR_NEAR_BLACK, COLOR_WHITE  # shared color constants (migrated inline hex)
+from theme import COLOR_DIM_GRAY, COLOR_NEAR_BLACK, COLOR_WHITE, Tooltip  # shared color constants + tooltip helper (migrated inline hex)
 
 # App version - single source of truth for version string
 # Must match the AppVersion in build_installer.bat and the GitHub release tag.
-APP_VERSION = "1.12.1"
+APP_VERSION = "1.13.0"
 
 # Edition label. Empty for a normal release; About then shows just the
 # version. Set it for seasonal builds ("Halloween Edition").
@@ -19,7 +19,7 @@ APP_EDITION = ""
 # first, last three releases: adding a release means editing this one list,
 # not hunting for a stale sentence in the dialog code.
 RELEASE_HISTORY = (
-    ("1.12.1", "Community chat link in the status bar"),
+    ("1.13.0", "Calmer sidebar and friendlier settings"),
     ("1.12.0", "Christmas pack, festive pickers"),
     ("1.11.0", "Tag-filtered wallpaper rotation"),
     ("1.10.1", "One-click in-app updates"),
@@ -1404,37 +1404,60 @@ class FrogPaperApp(FrogPaperAppThemeMixin, FrogPaperAppGenerationMixin,
         self._generate_prompt_btn = gen_prompt_btn
         self._generate_btn = gen_img_btn
 
-        # ── Utility bar: Random · Cancel / Settings ──
+        # ── Random: full-width right under Generate, same footprint ──
+        # The dice is the main way to start, so it gets the same size and
+        # prominence as the Generate buttons instead of a small utility-bar
+        # button. "Surprise Me" says what it does; the hover hint spells it out.
+        random_row = ttk.Frame(left)
+        random_row.pack(fill="x", pady=(0, 4))
+        self._rounded_random_btn = None
+        if UI_EFFECTS_AVAILABLE:
+            self._rounded_random_btn = RoundedButton(
+                random_row, text="🎲 Surprise Me", width=286, height=38,
+                fill_color=secondary_fill_preview, text_color=secondary_fg_preview,
+                radius=14, font=("Segoe UI", 10, "bold"),
+                command=self.random_theme, use_gradient=False,
+            )
+            self._rounded_random_btn.pack(fill="x")
+            self._btn_random = self._rounded_random_btn
+            _random_tip_target = self._rounded_random_btn._label
+        else:
+            self._btn_random = ttk.Button(random_row, text="🎲 Surprise Me",
+                                          command=self.random_theme)
+            self._btn_random.pack(fill="x")
+            _random_tip_target = self._btn_random
+
+        # ── Utility bar: Cancel · Settings ──
         util_bar = ttk.Frame(left)
-        util_bar.pack(fill="x", pady=(4, 6))
+        util_bar.pack(fill="x", pady=(0, 6))
         util_bar.columnconfigure(0, weight=1)
         util_bar.columnconfigure(1, weight=1)
-        self._btn_random = ttk.Button(util_bar, text=" Random",
-                   command=self.random_theme)
-        self._btn_random.grid(row=0, column=0, sticky="ew", padx=(0, 3))
         self._btn_cancel = ttk.Button(util_bar, text=" Cancel",
                    command=self.cancel_generation)
-        self._btn_cancel.grid(row=0, column=1, sticky="ew")
+        self._btn_cancel.grid(row=0, column=0, sticky="ew", padx=(0, 3))
         self._btn_settings = ttk.Button(util_bar, text=" Settings",
                    command=self._open_settings_window)
-        self._btn_settings.grid(row=1, column=0, columnspan=2, sticky="ew", pady=(3, 0))
-
-        # ── Christmas pack: keeps the dice and every picker festive ──
-        # Lives beside the Random button because that is what it changes. The
-        # choice is saved in config.json and restored on the next launch.
-        self.christmas_pack_check = ttk.Checkbutton(
-            left, text="🎄 Christmas pack only",
-            variable=self.christmas_pack_var,
-            command=self.on_christmas_pack_toggled)
-        self.christmas_pack_check.pack(anchor="w", pady=(4, 0))
+        self._btn_settings.grid(row=0, column=1, sticky="ew")
 
         ttk.Separator(left, orient="horizontal").pack(fill="x", pady=(2, 10))
+
+        # One-sentence hover hints on the field labels (plain words, no jargon).
+        self._sidebar_tooltips = []
+
+        def _hint(widget, text):
+            try:
+                self._sidebar_tooltips.append(Tooltip(widget, text))
+            except Exception:
+                logger.debug("sidebar tooltip failed", exc_info=True)
+
+        _hint(_random_tip_target, "Fills every field with a fresh random pick.")
 
         # Mood (placed above Subject so mood directly modifies subject in the prompt)
         mood_lbl = tk.Label(left, text="Mood", anchor="w")
         mood_lbl.configure(font=self.bold_font)
         mood_lbl.pack(fill="x", pady=(0, 2))
         self._sidebar_mood_lbl = mood_lbl
+        _hint(mood_lbl, "The feeling of the picture - cozy, epic, dreamy...")
         mood_options = THEME_VARIABLE_OPTIONS.get("mood", [""])
         self.mood_var = tk.StringVar(value="")
         
@@ -1462,6 +1485,7 @@ class FrogPaperApp(FrogPaperAppThemeMixin, FrogPaperAppGenerationMixin,
         subj_lbl.configure(font=self.bold_font)
         subj_lbl.pack(fill="x", pady=(0, 2))
         self._sidebar_subj_lbl = subj_lbl
+        _hint(subj_lbl, "What the picture shows - pick one or type your own.")
         # Subject - Use PinnedCombobox if available
         if PINNED_DROPDOWNS_AVAILABLE and getattr(self, '_pinned_dropdowns_enabled', False):
             try:
@@ -1482,14 +1506,22 @@ class FrogPaperApp(FrogPaperAppThemeMixin, FrogPaperAppGenerationMixin,
             self.subject_entry.insert(0, "")
             self.subject_entry.bind("<MouseWheel>", lambda e: "break")
 
-        # Mode dropdown
-        mode_lbl = tk.Label(left, text="Mode", anchor="w")
+        # Container for the less-used fields (Mode, Color Palette, Atmosphere).
+        # Created here, packed only when the More options row is opened, so the
+        # sidebar leads with Mood, Subject, Lighting and Setting.
+        more_frame = ttk.Frame(left)
+        self._sidebar_more_frame = more_frame
+        self._more_options_open = False
+
+        # Mode dropdown (inside More options)
+        mode_lbl = tk.Label(more_frame, text="Mode", anchor="w")
         mode_lbl.configure(font=self.bold_font)
         mode_lbl.pack(fill="x", pady=(0, 2))
         self._sidebar_mode_lbl = mode_lbl
+        _hint(mode_lbl, "Overall render preset - Stylized is the balanced default.")
 
         self.mode_var = tk.StringVar(value=DEFAULT_PROMPT_MODE_LABEL)
-        mode_combo = ttk.Combobox(left, textvariable=self.mode_var,
+        mode_combo = ttk.Combobox(more_frame, textvariable=self.mode_var,
                                   values=PROMPT_MODE_LABELS, state="readonly")
         mode_combo.pack(fill="x", pady=(0, 10))
         mode_combo.bind("<<ComboboxSelected>>", lambda e: self.update_mode_badge())
@@ -1501,6 +1533,7 @@ class FrogPaperApp(FrogPaperAppThemeMixin, FrogPaperAppGenerationMixin,
         lighting_lbl.configure(font=self.bold_font)
         lighting_lbl.pack(fill="x", pady=(0, 2))
         self._sidebar_lighting_lbl = lighting_lbl
+        _hint(lighting_lbl, "How the scene is lit - golden hour, neon, candlelight...")
 
         # Lighting - Use PinnedCombobox if available
         if PINNED_DROPDOWNS_AVAILABLE and getattr(self, '_pinned_dropdowns_enabled', False):
@@ -1522,14 +1555,15 @@ class FrogPaperApp(FrogPaperAppThemeMixin, FrogPaperAppGenerationMixin,
             self.lighting_entry.insert(0, "neon")
             self.lighting_entry.bind("<MouseWheel>", lambda e: "break")
 
-        # Color palette row
-        color_lbl = tk.Label(left, text="Color Palette", anchor="w")
+        # Color palette row (inside More options)
+        color_lbl = tk.Label(more_frame, text="Color Palette", anchor="w")
         color_lbl.configure(font=self.bold_font)
         color_lbl.pack(fill="x", pady=(0, 4))
         self._sidebar_color_lbl = color_lbl
+        _hint(color_lbl, "The main colour family and shade for the picture.")
 
         # Color palette row
-        color_frame = ttk.Frame(left)
+        color_frame = ttk.Frame(more_frame)
         color_frame.pack(fill="x", pady=(0, 14))
         
         # Use random defaults for color to avoid empty on startup —
@@ -1612,6 +1646,7 @@ class FrogPaperApp(FrogPaperAppThemeMixin, FrogPaperAppGenerationMixin,
         setting_lbl.configure(font=self.bold_font)
         setting_lbl.pack(fill="x", pady=(0, 2))
         self._sidebar_setting_lbl = setting_lbl
+        _hint(setting_lbl, "Where the scene takes place - forest, city, cabin...")
         # Setting - Use PinnedCombobox if available
         if PINNED_DROPDOWNS_AVAILABLE and getattr(self, '_pinned_dropdowns_enabled', False):
             try:
@@ -1638,11 +1673,41 @@ class FrogPaperApp(FrogPaperAppThemeMixin, FrogPaperAppGenerationMixin,
                 self.setting_entry.insert(0, first_setting[0])
             self.setting_entry.bind("<MouseWheel>", lambda e: "break")
 
-        # Atmosphere
-        atm_lbl = tk.Label(left, text="Atmosphere", anchor="w")
+        # ── More options: Mode · Color Palette · Atmosphere ──
+        # Collapsed on startup; click the row (or Tab to it and press Enter or
+        # Space) to reveal the three less-used fields in more_frame.
+        more_toggle = tk.Label(left, text="▸ More options", anchor="w",
+                               cursor="hand2")
+        more_toggle.configure(font=self.bold_font)
+        more_toggle.pack(fill="x", pady=(2, 4))
+        self._sidebar_more_toggle = more_toggle
+        _hint(more_toggle, "Mode, Color Palette and Atmosphere - optional extras.")
+        try:
+            more_toggle.configure(takefocus=1)
+        except Exception:
+            pass
+
+        def _toggle_more_options(_event=None):
+            self._more_options_open = not self._more_options_open
+            if self._more_options_open:
+                more_frame.pack(fill="x", after=more_toggle)
+                more_toggle.configure(text="▾ More options")
+            else:
+                more_frame.pack_forget()
+                more_toggle.configure(text="▸ More options")
+            return "break"
+
+        self._toggle_more_options = _toggle_more_options
+        more_toggle.bind("<Button-1>", _toggle_more_options)
+        more_toggle.bind("<Return>", _toggle_more_options)
+        more_toggle.bind("<space>", _toggle_more_options)
+
+        # Atmosphere (inside More options)
+        atm_lbl = tk.Label(more_frame, text="Atmosphere", anchor="w")
         atm_lbl.configure(font=self.bold_font)
         atm_lbl.pack(fill="x", pady=(0, 2))
         self._sidebar_atm_lbl = atm_lbl
+        _hint(atm_lbl, "The air or weather around the scene - mist, rain, snow...")
         # Atmosphere - Use PinnedCombobox if available
         first_atmosphere = [opt for opt in THEME_VARIABLE_OPTIONS.get("atmosphere", []) if opt]
         # Use a random default instead of first alphabetically to avoid always showing "arcane haze"
@@ -1651,7 +1716,7 @@ class FrogPaperApp(FrogPaperAppThemeMixin, FrogPaperAppGenerationMixin,
         
         if PINNED_DROPDOWNS_AVAILABLE and getattr(self, '_pinned_dropdowns_enabled', False):
             try:
-                self.atmosphere_combo = PinnedCombobox(left, category="atmosphere",
+                self.atmosphere_combo = PinnedCombobox(more_frame, category="atmosphere",
                                                        values=THEME_VARIABLE_OPTIONS.get("atmosphere", [""]),
                                                        state="normal",
                                                        textvariable=self.atmosphere_var)
@@ -1659,13 +1724,13 @@ class FrogPaperApp(FrogPaperAppThemeMixin, FrogPaperAppGenerationMixin,
                 self.atmosphere_combo.bind("<MouseWheel>", lambda e: "break")
             except Exception as _atm_err:
                 logger.debug("Pinned atmosphere fallback: %s", _atm_err)
-                self.atmosphere_combo = ttk.Combobox(left, textvariable=self.atmosphere_var,
+                self.atmosphere_combo = ttk.Combobox(more_frame, textvariable=self.atmosphere_var,
                                                      values=THEME_VARIABLE_OPTIONS.get("atmosphere", [""]),
                                                      state="normal")
                 self.atmosphere_combo.pack(fill="x", pady=(0, 10))
                 self.atmosphere_combo.bind("<MouseWheel>", lambda e: "break")
         else:
-            self.atmosphere_combo = ttk.Combobox(left, textvariable=self.atmosphere_var,
+            self.atmosphere_combo = ttk.Combobox(more_frame, textvariable=self.atmosphere_var,
                                                  values=THEME_VARIABLE_OPTIONS.get("atmosphere", [""]),
                                                  state="normal")
             self.atmosphere_combo.pack(fill="x", pady=(0, 10))

@@ -5,7 +5,13 @@ settings loading, user mapping management and the scheduler setup
 bridge.  Mixed into ``SettingsTab``.
 """
 
+import logging
+
 from utils import load_config, save_config, get_huggingface_token
+
+from slideshow import format_interval_label
+
+logger = logging.getLogger(__name__)
 
 
 class SettingsPersistenceMixin:
@@ -116,6 +122,164 @@ class SettingsPersistenceMixin:
         self.sync_slideshow_state()
         try:
             app._dialog.info("Settings", "Settings saved successfully.")
+        except Exception:
+            pass
+
+    def _on_reset_defaults(self):
+        """Confirm first, then restore the preference settings to defaults."""
+        app = self.app
+        try:
+            confirmed = app._dialog.ask(
+                "Reset to Defaults",
+                "Reset FrogPaper's settings to their defaults?\n\n"
+                "Theme, resolution, provider, wallpaper format, startup, "
+                "slideshow and advanced toggles go back to how they were on a "
+                "fresh install.\n\n"
+                "Your API keys, cloud backups, favorites, saved files and "
+                "Windows startup setting are kept.")
+        except Exception:
+            confirmed = False
+        if not confirmed:
+            return
+        self._reset_to_defaults()
+
+    def _reset_to_defaults(self):
+        """Set every preference covered by Settings back to its default value.
+
+        User data is deliberately left alone: API keys, cloud sync/backup
+        settings, custom keyword mappings, pinned items, favorites, files and
+        the Windows startup registration are not touched.
+        """
+        app = self.app
+
+        # Theme - apply straight away (apply_theme also persists the choice).
+        default_theme = getattr(app, "DEFAULT_APP_THEME", "darkforest")
+        try:
+            if hasattr(app, "theme_var"):
+                app.theme_var.set(app.THEME_DISPLAY_NAMES.get(
+                    default_theme, "Forest Green — Dark"))
+            app.apply_theme(default_theme)
+        except Exception as exc:
+            logger.debug("reset: theme reset failed: %s", exc)
+
+        # General
+        if hasattr(app, "dimension_preset_var"):
+            app.dimension_preset_var.set("16:9 (1080p)")
+        for name, value in (("custom_width_var", "1920"), ("custom_height_var", "1080")):
+            var = getattr(app, name, None)
+            if var is not None:
+                try:
+                    var.set(value)
+                except Exception:
+                    pass
+        if hasattr(app, "christmas_pack_var"):
+            app.christmas_pack_var.set(False)
+            try:
+                app.apply_christmas_pack(False, save=False)
+            except Exception:
+                pass
+
+        # Generation: free default provider and its default model
+        if hasattr(app, "provider_var"):
+            app.provider_var.set("Pollinations.ai (Free - No Key)")
+            try:
+                self._on_provider_changed()
+            except Exception:
+                pass
+        if hasattr(app, "model_choice_var"):
+            app.model_choice_var.set("FLUX (Default)")
+        try:
+            self._on_model_choice_changed()
+        except Exception:
+            pass
+
+        # Appearance
+        if hasattr(app, "wallpaper_format_var"):
+            app.wallpaper_format_var.set("PNG")
+        if hasattr(app, "wallpaper_quality_var"):
+            app.wallpaper_quality_var.set("Low")
+
+        # Startup
+        for name, value in (
+            ("remember_settings_var", True),
+            ("auto_generate_on_startup_var", False),
+            ("startup_subject_var", ""),
+            ("frog_sneak_var", "classic"),
+        ):
+            var = getattr(app, name, None)
+            if var is not None:
+                try:
+                    var.set(value)
+                except Exception:
+                    pass
+        if hasattr(app, "minimize_to_tray_var"):
+            app.minimize_to_tray_var.set(True)
+            try:
+                app._on_minimize_to_tray_changed()
+            except Exception:
+                pass
+
+        # Slideshow
+        for name, value in (
+            ("slideshow_enabled_var", False),
+            ("slideshow_interval_var", "60"),
+            ("slideshow_source_var", "All Images"),
+            ("slideshow_order_var", "random"),
+            ("slideshow_skip_duplicates_var", True),
+            ("slideshow_pause_on_fullscreen_var", True),
+        ):
+            var = getattr(app, name, None)
+            if var is not None:
+                try:
+                    var.set(value)
+                except Exception:
+                    pass
+        if hasattr(app, "interval_choice_var"):
+            try:
+                app.interval_choice_var.set(format_interval_label(60))
+            except Exception:
+                pass
+        try:
+            self.on_slideshow_toggle()
+        except Exception:
+            pass
+        try:
+            app._on_pause_fullscreen_toggle()
+        except Exception:
+            pass
+        # No tag filter = rotate every wallpaper again.
+        for var in (getattr(app, "rotation_tag_vars", None) or {}).values():
+            try:
+                var.set(False)
+            except Exception:
+                pass
+        try:
+            self._sync_rotation_tags()
+        except Exception:
+            pass
+
+        # Advanced
+        for name in ("smart_neg_var", "subject_lock_var"):
+            var = getattr(app, name, None)
+            if var is not None:
+                try:
+                    var.set(True)
+                except Exception:
+                    pass
+
+        try:
+            # The app-level wrapper also persists the extras that live
+            # outside this mixin (fullscreen pause, cloud sync options).
+            saver = getattr(app, "save_settings", None)
+            if callable(saver):
+                saver()
+            else:
+                self.save_settings()
+        except Exception as exc:
+            logger.warning("reset: saving defaults failed: %s", exc)
+        self._mark_saved()
+        try:
+            app.status_var.set("Settings reset to defaults.")
         except Exception:
             pass
 
